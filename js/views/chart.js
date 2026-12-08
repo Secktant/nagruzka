@@ -132,6 +132,12 @@ export function renderChart() {
     selected = months.has(calendarMonth) ? calendarMonth : current;
     start = centerOnSelection();
   }
+  if (first != null) {
+    // В окне должны остаться данные хотя бы одного месяца, в том числе после импорта.
+    start = Math.max(first - count + 1, Math.min(last, start));
+    if (selected < start) selected = first;
+    else if (selected >= start + count) selected = last;
+  }
   const windowMonths = Array.from({ length: count }, (_, i) => {
     const index = start + i;
     return { index, month: months.get(index) };
@@ -160,12 +166,6 @@ export function renderChart() {
     if (count === nextCount) return;
     count = nextCount;
     start = centerOnSelection();
-    if (first != null) {
-      // В окне должны остаться данные хотя бы одного месяца.
-      start = Math.max(first - count + 1, Math.min(last, start));
-      if (selected < start) selected = first;
-      else if (selected >= start + count) selected = last;
-    }
     renderChart();
     root.querySelector(`[data-chart-range="${count}"]`).focus({ preventScroll: true });
   });
