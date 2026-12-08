@@ -146,7 +146,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.evaluate(() => localStorage.setItem('payFilter', JSON.stringify(['once'])));
   await graph.getByRole('button', { name: 'Открыть платежи месяца' }).click();
-  await page.locator('#periods [data-drop-period="2026-12-31"]').getByText(/платежи скрыты фильтром/).waitFor();
+  await page.locator('#periods [data-drop-period="2026-12-31"]').getByText('Часть платежей скрыта фильтром.').waitFor();
   await page.locator('[data-pay="2026-12-31|r|chart-once"]').check();
   await page.evaluate(async () => (await import('/js/store.js')).flushLocalChanges());
   await switcher.getByRole('button', { name: 'График' }).click();
