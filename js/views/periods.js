@@ -445,10 +445,11 @@ function periodCard(d, today, filter, sorts) {
   const sort = sorts[d.period] || null;
   const shown = arrangePayments(d.payments, filter, sort);
   const sortHead = d.payments.length ? sortHeader(d.period, sort) : '';
-  const payments = shown.map(p => paymentRow(d.period, p)).join('') || (d.payments.length
-    ? `<div class="empty small">Все платежи скрыты фильтром.<br>
+  const filtered = shown.length < d.payments.length;
+  const payments = shown.map(p => paymentRow(d.period, p)).join('') + (filtered
+    ? `<div class="empty small">${shown.length ? 'Часть' : 'Все'} платежи скрыты фильтром.<br>
         <button type="button" class="linkish" data-clear-filter>Показать все типы</button></div>`
-    : `<div class="empty small">Пусто. Добавьте платёж кнопкой + в шапке.</div>`);
+    : shown.length ? '' : `<div class="empty small">Пусто. Добавьте платёж кнопкой + в шапке.</div>`);
 
   // Чипы банков кликабельны: тап подсвечивает платежи этого банка в своей карточке
   // (см. bankFocus/applyBankFocus). Поэтому button, а не span — это управляющий элемент.

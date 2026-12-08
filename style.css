@@ -1035,6 +1035,7 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
 .tab .ico { font-size: calc(19px * var(--ui-scale, 1)); }
 .tab.active { color: var(--accent); }
 .tab[disabled] { opacity: .45; cursor: default; }
+.tab.tab-chart, .period-view-switch { display: none; }
 /* заголовок и «свернуть» — только в режиме колонки */
 .nav-brand, .nav-toggle { display: none; }
 
@@ -1090,6 +1091,7 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
   }
   .tab:hover, .nav-toggle:hover { background: var(--surface); }
   .tab.active { background: var(--surface-2); }
+  .tab.tab-chart { display: flex; }
   /* иконки не должны схлопываться при сужении колонки */
   .tab .ico, .nav-toggle .ico { flex: none; width: calc(20px * var(--ui-scale, 1)); }
 
@@ -1118,7 +1120,19 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
    разделами (появились «Деньги») жёсткие 18px по бокам давали 402px при экране 375
    и панель уезжала в горизонтальный скролл. Строго ниже брейкпоинта колонки:
    в режиме меню-слева контейнер вертикальный, и flex:1 растянул бы кнопки по высоте. */
-@media (max-width: 1023px) {
+@media not all and (min-width: 1024px) {
+  .tab[data-chart-parent] { color: var(--accent); }
+  .period-view-switch:not([hidden]) {
+    display: flex; gap: 4px; padding: 4px; margin-bottom: 16px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+  }
+  .period-view-switch button {
+    flex: 1; min-height: 44px; border: 0; border-radius: 8px;
+    background: transparent; color: var(--muted); font: inherit; cursor: pointer;
+  }
+  .period-view-switch button[aria-pressed="true"] {
+    background: var(--surface-2); color: var(--text); font-weight: 600;
+  }
   .tabbar .tab {
     flex: 1 1 0;
     min-width: 0;
@@ -1128,11 +1142,93 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
   .tabbar .lbl { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
 
+/* График платежей */
+.payment-chart { padding: clamp(12px, 2vw, 24px); }
+.chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.chart-head h2, .chart-details h3, .chart-details-empty h3 { margin: 0; }
+.chart-note { margin: 4px 0 0; color: var(--muted); font-size: .86em; }
+.chart-arrows { display: flex; gap: 6px; }
+.chart-arrows button { min-width: 42px; min-height: 42px; padding: 6px; }
+.chart-key {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px;
+  margin: 16px 0 12px; color: var(--muted); font-size: .8em;
+}
+.chart-key span:not(.chart-unit)::before {
+  content: ''; display: inline-block; vertical-align: middle;
+  width: 14px; margin-right: 5px; border-top: 2px solid var(--accent);
+}
+.chart-key span.future:not(.chart-unit)::before { border-top-style: dashed; }
+.chart-unit { margin-left: auto; }
+.chart-grid {
+  --plot-height: 174px;
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px;
+  margin-top: 16px; font-variant-numeric: tabular-nums;
+}
+.chart-axis { position: relative; height: var(--plot-height); }
+.chart-axis span {
+  display: block; position: relative; transform: translateY(-50%);
+  height: 0; color: var(--muted); text-align: right; white-space: nowrap; font-size: .74em;
+  line-height: 0;
+}
+.chart-plot { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); position: relative; }
+.chart-rules, .chart-lines {
+  position: absolute; inset: 0 0 auto; width: 100%; height: var(--plot-height); pointer-events: none;
+}
+.chart-rules { display: flex; flex-direction: column; justify-content: space-between; }
+.chart-rules i { border-top: 1px solid var(--border); }
+.chart-lines { overflow: visible; }
+.chart-lines line { stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.chart-lines .chart-plan { stroke-dasharray: 5 5; }
+.chart-month {
+  position: relative; min-width: 0; padding: 0; border: 0; border-radius: 4px;
+  background: transparent; color: var(--muted); font: inherit; cursor: pointer;
+}
+.chart-month:focus-visible, .period-view-switch button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.chart-marks { display: block; position: relative; height: var(--plot-height); }
+.chart-point, .chart-mark-value, .chart-no-point { position: absolute; left: 50%; }
+.chart-point {
+  width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--accent);
+  background: var(--surface); transform: translate(-50%, -50%);
+}
+.chart-point.future { border-radius: 2px; }
+.chart-month[aria-pressed="true"] .chart-point {
+  background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 23%, transparent);
+}
+.chart-mark-value {
+  transform: translate(-50%, calc(-100% - 8px)); white-space: nowrap; z-index: 1;
+  font-size: .82em; font-weight: 650; color: var(--text); background: var(--surface);
+}
+.chart-no-point { bottom: 3px; transform: translateX(-50%); }
+.chart-month-label {
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  min-height: 46px; border-bottom: 2px solid transparent; font-size: .8em;
+}
+.chart-month-label small { font-size: .92em; }
+.chart-month[aria-pressed="true"] .chart-month-label { color: var(--accent); border-bottom-color: var(--accent); }
+.chart-caption { margin-top: 10px; }
+.chart-summary { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
+.chart-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 24px; }
+.chart-details h3 small { margin-left: 6px; color: var(--muted); font-size: .7em; font-weight: 400; }
+.chart-total { display: block; margin-top: 4px; font-size: 1.85em; font-variant-numeric: tabular-nums; }
+.chart-detail-row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 5px 0; font-size: .9em; }
+.chart-detail-row strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.chart-breakdown { margin-top: 8px; }
+.chart-returns { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.chart-open { width: 100%; min-height: 44px; justify-content: center; margin-top: 12px; text-align: center; }
+@media (max-width: 700px) {
+  .chart-details { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 740px) {
   .stats { grid-template-columns: repeat(2, 1fr); row-gap: 10px; }
   .shell { padding-top: calc(12px + env(safe-area-inset-top)); }
   .brand small { display: none; }
   .brand { white-space: nowrap; }
+}
+
+@media (max-width: 400px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .shell:has(#view-chart:not([hidden])) .topbar-right { display: none; }
 }
 
 /* Десктоп: на экране «Периоды» снимаем ограничение ширины, чтобы лента карточек

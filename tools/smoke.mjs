@@ -4,6 +4,7 @@
 // (ESM-линковка) — «белый экран». Сам сервит статику мини-сервером, чтобы не тянуть
 // внешних зависимостей. Запуск: node tools/smoke.mjs (из корня). Ненулевой код = провал.
 
+import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
@@ -44,6 +45,7 @@ try {
   page.on('console', (m) => { if (m.type() === 'error') errors.push('console.error: ' + m.text()); });
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
 
+  await page.clock.setFixedTime(new Date('2026-12-08T12:00:00Z'));
   await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'load' });
 
   // 1) приложение загрузилось: вкладка «Периоды» отрисовала карточки периодов
@@ -66,6 +68,7 @@ try {
     // «Деньги» — зарплата, регулярные, банки (3 карточки). «Настройки» после распила
     // содержат бэкап + синк; замок рисуется только при заведённом ключе, поэтому >= 2.
     ['Деньги', '#view-money', null, async () => (await page.$$('#view-money h3')).length >= 3],
+    ['История', '#view-history', (t) => t.includes('История')],
     ['Настройки', '#view-settings', null, async () => (await page.$$('#view-settings h3')).length >= 2],
     ['Периоды', '#view-periods', null, async () => (await page.$$('#periods .card')).length >= 1],
   ];
@@ -84,8 +87,95 @@ try {
   }
 
   if (process.env.TRACE_PROBE === 'boot') throw new Error('Controlled trace probe after navigation');
+
+  // Синтетический декабрь: 20 000 регулярных + 15 000 рассрочки + 5 000
+  // разовых. Возврат 3 000 показан отдельно, банковского RPC нет.
+  await page.evaluate(async () => {
+    const { S, saveAll } = await import('/js/store.js');
+    S.state.settings.startPeriod = '2026-12-15';
+    S.state.regulars.push({ id: 'chart-reg', name: 'Регулярный QA', kind: 'expense',
+      amount: 8000, schedule: 'end', active: true });
+    S.state.installments.push({ id: 'chart-inst', name: 'Рассрочка QA', total: 19000, plan: [
+      { period: '2026-12-15', amount: 6000 },
+      { period: '2026-12-15', amount: 9000 },
+      { period: '2027-01-15', amount: 4000 },
+    ] });
+    S.state.records.push(
+      { id: 'chart-paid', kind: 'expense', period: '2026-12-15', amount: 12000,
+        regularId: 'chart-past', name: 'Оплачен QA', paid: true },
+      { id: 'chart-once', kind: 'expense', period: '2026-12-31', amount: 5000, name: 'Разовый QA' },
+      { id: 'chart-back', kind: 'expense', period: '2026-12-31', amount: -3000, name: 'Возврат QA' },
+    );
+    await saveAll();
+  });
+  const mainTab = page.locator('.tab[data-tab="chart"]');
+  const switcher = page.locator('.period-view-switch');
+  const graph = page.locator('#view-chart');
+  const point = graph.getByRole('button', { name: /Декабрь 2026: 40\s000/ });
+  const sum = async (label, expected) => {
+    const row = graph.locator('.chart-detail-row').filter({ hasText: label });
+    assert.match(await row.innerText(), expected);
+  };
+  await mainTab.click();
+  await point.waitFor();
+  assert.equal(await graph.locator('.chart-lines line').count(), 4, 'нет сегмента от ноября без данных');
+  assert.equal(await graph.locator('.chart-plan').count(), 4);
+  await sum('Оплачено по отметкам', /12\s000/);
+  await sum('Осталось оплатить', /28\s000/);
+  await sum('Мне должны', /3000/);
+  await sum('Расходы за вычетом', /37\s000/);
+
+  await graph.getByRole('button', { name: /Январь 2027:/ }).click();
+  await graph.getByRole('button', { name: 'Открыть платежи месяца' }).click();
+  await page.waitForFunction(() => {
+    const target = document.querySelector('#periods [data-drop-period="2027-01-15"]');
+    if (!target) return false;
+    const { top } = target.getBoundingClientRect();
+    return top >= -1 && top < innerHeight;
+  });
+  await mainTab.click();
+  await graph.getByRole('button', { name: /Январь 2027:/, pressed: true }).waitFor();
+  await point.click();
+
+  // Смена ширины оставляет тот же график, но в нижнем меню пять разделов.
+  await page.setViewportSize({ width: 320, height: 840 });
+  await switcher.waitFor();
+  assert.equal(await page.locator('.tabbar .tab:visible').count(), 5);
+  assert.equal(await switcher.getByRole('button', { name: 'График' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.evaluate(() => localStorage.setItem('payFilter', JSON.stringify(['once'])));
+  await graph.getByRole('button', { name: 'Открыть платежи месяца' }).click();
+  await page.locator('#periods [data-drop-period="2026-12-31"]').getByText(/платежи скрыты фильтром/).waitFor();
+  await page.locator('[data-pay="2026-12-31|r|chart-once"]').check();
+  await page.evaluate(async () => (await import('/js/store.js')).flushLocalChanges());
+  await switcher.getByRole('button', { name: 'График' }).click();
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
+  await sum('Оплачено по отметкам', /17\s000/);
+  await sum('Осталось оплатить', /23\s000/);
+  await graph.getByRole('button', { name: /Ноябрь 2026: нет данных/ }).click();
+  await graph.getByText('В этом месяце учёт ещё не начался.').waitFor();
+  await point.click();
+  await graph.getByRole('button', { name: 'Следующие шесть месяцев' }).click();
+  await graph.getByRole('button', { name: 'Предыдущие шесть месяцев' }).click();
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
+
+  // Переоткрытие с отключённой сетью использует SW и последний статус платежа.
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+    if (!navigator.serviceWorker.controller) {
+      await new Promise(resolve => navigator.serviceWorker.addEventListener('controllerchange', resolve, { once: true }));
+    }
+  });
+  await context.setOffline(true);
+  await page.reload({ waitUntil: 'load' });
+  await switcher.getByRole('button', { name: 'График' }).click();
+  await point.waitFor();
+  await sum('Оплачено по отметкам', /17\s000/);
+  await context.setOffline(false);
+
   if (errors.length) { exitCode = 1; fail('ошибки в консоли:\n   ' + errors.join('\n   ')); }
-  else console.log('✓ smoke: приложение стартует, все 4 вкладки рендерятся, ошибок консоли нет');
+  else console.log('✓ smoke: старт, вкладки, график на двух ширинах и повторное открытие офлайн, ошибок консоли нет');
 } catch (e) {
   exitCode = 1;
   fail(e.message);

@@ -139,7 +139,12 @@ async function main() {
     else if (e.key === '-' || e.key === '_') { e.preventDefault(); setZoom(zoom - 0.1); }
     else if (e.key === '0')                  { e.preventDefault(); setZoom(1); }
   });
-  $$('.tab').forEach(t => t.addEventListener('click', () => { S.view.tab = t.dataset.tab; render(); }));
+  $$('.tab, .period-view-switch button').forEach(t => t.addEventListener('click', () => {
+    if (S.view.tab === t.dataset.tab) return;
+    S.view.tab = t.dataset.tab;
+    render();
+    if (S.view.tab === 'chart') window.scrollTo(0, 0);
+  }));
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
   $('#modal-close').onclick = closeModal;
 
