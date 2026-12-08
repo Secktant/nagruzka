@@ -174,6 +174,33 @@ try {
   await sum('Оплачено по отметкам', /17\s000/);
   await context.setOffline(false);
 
+  // Отклонённая запись не должна выглядеть подтверждённой даже без синка.
+  await page.evaluate(async () => {
+    const { S, saveAll } = await import('/js/store.js');
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...args) {
+      const tx = transaction.apply(this, args);
+      if (this === S.db && args[1] === 'readwrite') queueMicrotask(() => tx.abort());
+      return tx;
+    };
+    try {
+      S.state.records.find(record => record.id === 'chart-once').paid = false;
+      const failed = await saveAll().then(() => false, () => true);
+      if (!failed) throw new Error('Отменённая транзакция не отклонила сохранение');
+    } finally {
+      IDBDatabase.prototype.transaction = transaction;
+    }
+  });
+  await switcher.getByRole('button', { name: 'Платежи' }).click();
+  await switcher.getByRole('button', { name: 'График' }).click();
+  const warning = graph.getByRole('alert');
+  await warning.waitFor();
+  assert.match(await warning.innerText(), /Не удалось сохранить/);
+  await sum('Оплачено по отметкам', /12\s000/);
+  await page.evaluate(async () => (await import('/js/store.js')).saveAll());
+  await point.click();
+  await warning.waitFor({ state: 'hidden' });
+
   if (errors.length) { exitCode = 1; fail('ошибки в консоли:\n   ' + errors.join('\n   ')); }
   else console.log('✓ smoke: старт, вкладки, график на двух ширинах и повторное открытие офлайн, ошибок консоли нет');
 } catch (e) {

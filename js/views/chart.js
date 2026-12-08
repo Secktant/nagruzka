@@ -1,4 +1,4 @@
-import { S } from '../store.js';
+import { S, flushLocalChanges } from '../store.js';
 import { render } from '../render.js';
 import { fmtMoney, fmtMonth, monthNom } from '../engine.js';
 import { monthIndex, monthParts, chartMonths } from '../payment-chart.js';
@@ -140,6 +140,7 @@ export function renderChart() {
         <button type="button" class="btn" data-chart-shift="1" aria-label="Следующие шесть месяцев"${last > end ? '' : ' disabled'}>${icon('chevronRight')}</button>
       </div>
     </header>
+    <p class="chart-save-error" role="alert" hidden>Не удалось сохранить данные на устройстве. График учитывает несохранённые изменения.</p>
     <div class="chart-key"><span>Платежи по календарю</span>${end > current ? '<span class="future">Будущие месяцы</span>' : ''}<span class="chart-unit">₽</span></div>
     ${plotHTML(windowMonths, max)}
     <p class="chart-note chart-caption">По месяцу платежа · — нет данных</p>
@@ -160,4 +161,6 @@ export function renderChart() {
     (arrow || root.querySelector(`[data-chart-month="${selected}"]`))?.focus({ preventScroll: true });
   });
   root.querySelector('.chart-open')?.addEventListener('click', openPayments);
+  const warning = root.querySelector('.chart-save-error');
+  flushLocalChanges().catch(() => { warning.hidden = false; });
 }

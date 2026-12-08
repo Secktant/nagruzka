@@ -1147,6 +1147,10 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
 .chart-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .chart-head h2, .chart-details h3, .chart-details-empty h3 { margin: 0; }
 .chart-note { margin: 4px 0 0; color: var(--muted); font-size: .86em; }
+.chart-save-error {
+  margin: 12px 0 0; padding: 8px 12px; border: 1px solid var(--red);
+  border-radius: 8px; color: var(--red); font-size: .9em;
+}
 .chart-arrows { display: flex; gap: 6px; }
 .chart-arrows button { min-width: 42px; min-height: 42px; padding: 6px; }
 .chart-key {

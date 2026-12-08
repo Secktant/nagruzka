@@ -447,7 +447,7 @@ function periodCard(d, today, filter, sorts) {
   const sortHead = d.payments.length ? sortHeader(d.period, sort) : '';
   const filtered = shown.length < d.payments.length;
   const payments = shown.map(p => paymentRow(d.period, p)).join('') + (filtered
-    ? `<div class="empty small">${shown.length ? 'Часть' : 'Все'} платежи скрыты фильтром.<br>
+    ? `<div class="empty small">${shown.length ? 'Часть платежей скрыта' : 'Все платежи скрыты'} фильтром.<br>
         <button type="button" class="linkish" data-clear-filter>Показать все типы</button></div>`
     : shown.length ? '' : `<div class="empty small">Пусто. Добавьте платёж кнопкой + в шапке.</div>`);
 
