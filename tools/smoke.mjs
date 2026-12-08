@@ -121,8 +121,8 @@ try {
   assert.equal(await graph.locator('.chart-month').count(), 12, 'по умолчанию год');
   await graph.getByRole('button', { name: /Полгода/ }).click();
   assert.equal(await graph.locator('.chart-month').count(), 6);
-  assert.equal(await graph.locator('.chart-lines line').count(), 4, 'нет сегмента от ноября без данных');
-  assert.equal(await graph.locator('.chart-plan').count(), 4);
+  assert.equal(await graph.locator('.chart-lines line').count(), 3, 'в октябре и ноябре данных нет');
+  assert.equal(await graph.locator('.chart-plan').count(), 3);
   await sum('Оплачено по отметкам', /12\s000/);
   await sum('Осталось оплатить', /28\s000/);
   await sum('Мне должны', /3000/);
