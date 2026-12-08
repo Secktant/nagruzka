@@ -5,7 +5,8 @@ import { monthIndex, monthParts, chartMonths } from '../payment-chart.js';
 import { todayISO } from '../format.js';
 import { icon } from '../icons.js';
 
-const WINDOW = 6;
+const ranges = [[12, 'Год'], [6, 'Полгода'], [3, 'Квартал']];
+let count = 12;
 let start;
 let selected;
 
@@ -14,6 +15,7 @@ const today = todayISO().split('-').map(Number);
 const current = monthIndex(today[0], today[1]);
 const categories = [['regular', 'Регулярные', 'reg'], ['installment', 'Рассрочки', 'inst'], ['once', 'Разовые', 'once']];
 const compact = new Intl.NumberFormat('ru-RU', { notation: 'compact', maximumFractionDigits: 1 });
+const centerOnSelection = () => selected - Math.floor((count - 1) / 2);
 
 function chartTop(peak) {
   const magnitude = 10 ** Math.floor(Math.log10(Math.max(1, peak)));
@@ -22,7 +24,7 @@ function chartTop(peak) {
 
 function plotHTML(windowMonths, max) {
   const y = month => (1 - month.total / max) * 100;
-  const x = i => 100 * (i + 0.5) / WINDOW;
+  const x = i => 100 * (i + 0.5) / windowMonths.length;
   const segments = windowMonths.slice(1).map((point, i) => {
     const prev = windowMonths[i];
     if (!point.month || !prev.month) return '';
@@ -32,18 +34,22 @@ function plotHTML(windowMonths, max) {
     const [year, m] = monthParts(index);
     const shortMonth = monthNom(m).slice(0, 3);
     const label = `${title(index)}: ${month ? fmtMoney(month.total) : 'нет данных'}${index > current ? ', план' : ''}`;
-    return `<button type="button" class="chart-month" data-chart-month="${index}" aria-pressed="${index === selected}" aria-label="${label}">
+    return `<button type="button" class="chart-month${m === 1 ? ' chart-new-year' : ''}" data-chart-month="${index}" aria-pressed="${index === selected}" aria-label="${label}">
       <span class="chart-marks" aria-hidden="true">${month ? `
         <span class="chart-point${index > current ? ' future' : ''}" style="top:${y(month)}%"></span>
         ${index === selected ? `<span class="chart-mark-value" style="top:${y(month)}%">${compact.format(month.total)}</span>` : ''}
       ` : '<span class="chart-no-point">—</span>'}</span>
-      <span class="chart-month-label">${shortMonth}<small>${year}</small></span>
+      <span class="chart-month-label" aria-hidden="true">
+        <span class="chart-month-name">${shortMonth}</span>
+        <span class="chart-month-number">${String(m).padStart(2, '0')}</span>
+        <small>${year}</small>
+      </span>
     </button>`;
   }).join('');
   return `<div class="chart-grid" role="group" aria-label="Линейная диаграмма платежей в рублях">
     <div class="chart-axis" aria-hidden="true">${[max, max / 2, 0].map((n, i) =>
       `<span style="top:${i * 50}%">${compact.format(n)}</span>`).join('')}</div>
-    <div class="chart-plot">
+    <div class="chart-plot" data-chart-count="${windowMonths.length}" style="--chart-count:${windowMonths.length}">
       <div class="chart-rules" aria-hidden="true"><i></i><i></i><i></i></div>
       <svg class="chart-lines" aria-hidden="true">${segments}</svg>
       ${points}
@@ -124,28 +130,39 @@ export function renderChart() {
   if (selected == null) {
     const calendarMonth = monthIndex(S.view.y, S.view.m);
     selected = months.has(calendarMonth) ? calendarMonth : current;
-    start = selected - 1;
+    start = centerOnSelection();
   }
-  const windowMonths = Array.from({ length: WINDOW }, (_, i) => {
+  const windowMonths = Array.from({ length: count }, (_, i) => {
     const index = start + i;
     return { index, month: months.get(index) };
   });
   const max = chartTop(Math.max(0, ...windowMonths.map(point => point.month?.total ?? 0)));
-  const end = start + WINDOW - 1;
+  const end = start + count - 1;
   root.innerHTML = `<div class="card payment-chart">
     <header class="chart-head">
       <div><h2>Платежи по месяцам</h2><p class="chart-note">${title(start)} — ${title(end)}</p></div>
       <div class="chart-arrows">
-        <button type="button" class="btn" data-chart-shift="-1" aria-label="Предыдущие шесть месяцев"${first < start ? '' : ' disabled'}>${icon('chevronLeft')}</button>
-        <button type="button" class="btn" data-chart-shift="1" aria-label="Следующие шесть месяцев"${last > end ? '' : ' disabled'}>${icon('chevronRight')}</button>
+        <button type="button" class="btn" data-chart-shift="-1" aria-label="Назад на ${count} мес."${first < start ? '' : ' disabled'}>${icon('chevronLeft')}</button>
+        <button type="button" class="btn" data-chart-shift="1" aria-label="Вперёд на ${count} мес."${last > end ? '' : ' disabled'}>${icon('chevronRight')}</button>
       </div>
     </header>
+    <div class="chart-ranges" role="group" aria-label="Диапазон графика">
+      ${ranges.map(([length, label]) => `<button type="button" data-chart-range="${length}" aria-pressed="${count === length}">${label}<small>${length} мес.</small></button>`).join('')}
+    </div>
     <p class="chart-save-error" role="alert" hidden>Не удалось сохранить данные на устройстве. График учитывает несохранённые изменения.</p>
     <div class="chart-key"><span>Платежи по календарю</span>${end > current ? '<span class="future">Будущие месяцы</span>' : ''}<span class="chart-unit">₽</span></div>
     ${plotHTML(windowMonths, max)}
     <p class="chart-note chart-caption">По месяцу платежа · — нет данных</p>
     <div class="chart-summary" aria-live="polite">${detailsHTML(months, first, last)}</div>
   </div>`;
+  root.querySelectorAll('[data-chart-range]').forEach(button => button.onclick = () => {
+    const nextCount = Number(button.dataset.chartRange);
+    if (count === nextCount) return;
+    count = nextCount;
+    start = centerOnSelection();
+    renderChart();
+    root.querySelector(`[data-chart-range="${count}"]`).focus({ preventScroll: true });
+  });
   root.querySelectorAll('[data-chart-month]').forEach(button => button.onclick = () => {
     selected = Number(button.dataset.chartMonth);
     renderChart();
@@ -153,9 +170,9 @@ export function renderChart() {
   });
   root.querySelectorAll('[data-chart-shift]').forEach(button => button.onclick = () => {
     const direction = Number(button.dataset.chartShift);
-    start += direction * WINDOW;
-    const shifted = Math.max(first, Math.min(last, selected + direction * WINDOW));
-    selected = Math.max(start, Math.min(start + WINDOW - 1, shifted));
+    start += direction * count;
+    const shifted = Math.max(first, Math.min(last, selected + direction * count));
+    selected = Math.max(start, Math.min(start + count - 1, shifted));
     renderChart();
     const arrow = root.querySelector(`[data-chart-shift="${direction}"]:not(:disabled)`);
     (arrow || root.querySelector(`[data-chart-month="${selected}"]`))?.focus({ preventScroll: true });

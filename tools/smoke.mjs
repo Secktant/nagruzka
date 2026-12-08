@@ -118,6 +118,9 @@ try {
   };
   await mainTab.click();
   await point.waitFor();
+  assert.equal(await graph.locator('.chart-month').count(), 12, 'по умолчанию год');
+  await graph.getByRole('button', { name: /Полгода/ }).click();
+  assert.equal(await graph.locator('.chart-month').count(), 6);
   assert.equal(await graph.locator('.chart-lines line').count(), 4, 'нет сегмента от ноября без данных');
   assert.equal(await graph.locator('.chart-plan').count(), 4);
   await sum('Оплачено по отметкам', /12\s000/);
@@ -144,6 +147,17 @@ try {
   assert.equal(await switcher.getByRole('button', { name: 'График' }).getAttribute('aria-pressed'), 'true');
   assert.equal(await point.getAttribute('aria-pressed'), 'true');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await graph.getByRole('button', { name: /Квартал/ }).click();
+  assert.equal(await graph.locator('.chart-month').count(), 3);
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
+  await graph.getByRole('button', { name: 'Вперёд на 3 мес.' }).click();
+  await graph.getByRole('button', { name: /Март 2027:/, pressed: true }).waitFor();
+  await graph.getByRole('button', { name: 'Назад на 3 мес.' }).click();
+  assert.equal(await point.getAttribute('aria-pressed'), 'true');
+  await graph.getByRole('button', { name: /Год/ }).click();
+  assert.equal(await graph.locator('.chart-month').count(), 12);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await graph.getByRole('button', { name: /Полгода/ }).click();
   await page.evaluate(() => localStorage.setItem('payFilter', JSON.stringify(['once'])));
   await graph.getByRole('button', { name: 'Открыть платежи месяца' }).click();
   await page.locator('#periods [data-drop-period="2026-12-31"]').getByText('Часть платежей скрыта фильтром.').waitFor();
@@ -151,13 +165,14 @@ try {
   await page.evaluate(async () => (await import('/js/store.js')).flushLocalChanges());
   await switcher.getByRole('button', { name: 'График' }).click();
   assert.equal(await point.getAttribute('aria-pressed'), 'true');
+  assert.equal(await graph.locator('.chart-month').count(), 6, 'сохраняется диапазон после возврата');
   await sum('Оплачено по отметкам', /17\s000/);
   await sum('Осталось оплатить', /23\s000/);
   await graph.getByRole('button', { name: /Ноябрь 2026: нет данных/ }).click();
   await graph.getByText('В этом месяце учёт ещё не начался.').waitFor();
   await point.click();
-  await graph.getByRole('button', { name: 'Следующие шесть месяцев' }).click();
-  await graph.getByRole('button', { name: 'Предыдущие шесть месяцев' }).click();
+  await graph.getByRole('button', { name: 'Вперёд на 6 мес.' }).click();
+  await graph.getByRole('button', { name: 'Назад на 6 мес.' }).click();
   assert.equal(await point.getAttribute('aria-pressed'), 'true');
 
   // Переоткрытие с отключённой сетью использует SW и последний статус платежа.
