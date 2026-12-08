@@ -160,6 +160,12 @@ export function renderChart() {
     if (count === nextCount) return;
     count = nextCount;
     start = centerOnSelection();
+    if (first != null) {
+      // В окне должны остаться данные хотя бы одного месяца.
+      start = Math.max(first - count + 1, Math.min(last, start));
+      if (selected < start) selected = first;
+      else if (selected >= start + count) selected = last;
+    }
     renderChart();
     root.querySelector(`[data-chart-range="${count}"]`).focus({ preventScroll: true });
   });

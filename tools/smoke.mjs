@@ -157,6 +157,10 @@ try {
   await graph.getByRole('button', { name: /Год/ }).click();
   assert.equal(await graph.locator('.chart-month').count(), 12);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await graph.getByRole('button', { name: /Июль 2026: нет данных/ }).click();
+  await graph.getByRole('button', { name: /Квартал/ }).click();
+  assert.equal(await graph.locator('.chart-lines .chart-plan').count(), 0);
+  assert.equal(await point.getAttribute('aria-pressed'), 'true', 'выбор ближайшего месяца, если в квартале иначе нет данных');
   await graph.getByRole('button', { name: /Полгода/ }).click();
   await page.evaluate(() => localStorage.setItem('payFilter', JSON.stringify(['once'])));
   await graph.getByRole('button', { name: 'Открыть платежи месяца' }).click();
