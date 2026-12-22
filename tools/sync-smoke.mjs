@@ -148,6 +148,21 @@ try {
   console.log('✓ offline edit → IndexedDB → reload → old server: local edit survives and is uploaded');
 
   const b = await device('offline-edit');
+  await a.page.evaluate(async () => {
+    const { newTracker } = await import('/js/tracker.js');
+    const tracker = newTracker('2026-01-01', 1000000);
+    tracker.entries.push({ id: 'one', date: '2026-01-02', cents: -70000, category: 'Связь' });
+    qa.S.state.settings.tracker = tracker;
+    await qa.saveAll();
+  });
+  await push(a);
+  await sync(b);
+  const readTracker = d => d.page.evaluate(async () =>
+    (await qa.db.loadVault(qa.S.db, qa.S.vaultKey)).settings.tracker);
+  assert.equal((await readTracker(b)).entries[0].cents, -70000);
+  await reload(b);
+  assert.deepEqual(await readTracker(b), await readTracker(a));
+  console.log('✓ tracker travels with the encrypted snapshot and survives reload');
   a.offline = true; await edit(a, 'device-a'); await push(a);
   await edit(b, 'device-b'); await push(b);
   a.offline = false; await sync(a);

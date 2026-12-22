@@ -172,5 +172,5 @@ export function exportState(state) {
     installments: state.installments,
     records: state.records,
     history: state.history || [],
-  }, null, 2);
+  }, null, state.settings?.tracker ? 0 : 2);
 }

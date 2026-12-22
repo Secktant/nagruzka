@@ -91,7 +91,7 @@ export async function renderSettings() {
   const kfLock = kfBound ? 'disabled' : '';
 
   $('#view-settings').innerHTML = `
-    <div class="section-head"><h2>Настройки</h2></div>
+    <div class="section-head"><h2>Настройки</h2><button class="btn small" id="mobile-history">История</button></div>
 
     <section class="card">
       <h3>Резервная копия · синхронизация</h3>
@@ -158,6 +158,7 @@ export async function renderSettings() {
     <section class="card diag-entry"><button class="diag-open" id="diag-open">${icon('fileText')}<span><b>Журнал диагностики</b><small>Технические события и ошибки приложения</small></span>${icon('chevronRight')}</button></section>
     <p class="hint diag-version">Версия приложения: ${esc(document.querySelector('#app-version')?.textContent || '—')}</p>`;
 
+  $('#mobile-history').onclick = () => $('.tab[data-tab="history"]').click();
   if ($('#diag-open')) $('#diag-open').onclick = () => { diagnosticsOpen = true; logEvent('DIAGNOSTICS_OPENED'); render(); };
 
   // Замок (Шаг 5): включение через модалку (пароль в окне + Face ID по отдельной кнопке —

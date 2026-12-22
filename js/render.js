@@ -9,6 +9,7 @@ import { renderPeriods } from './views/periods.js';
 import { renderMoney } from './views/money.js';
 import { renderHistory } from './views/history.js';
 import { renderSettings } from './views/settings.js';
+import { renderTracker } from './views/tracker.js';
 import { renderChart } from './views/chart.js';
 
 export function render() {
@@ -30,6 +31,7 @@ export function render() {
   if (S.view.tab === 'periods') renderPeriods();
   if (S.view.tab === 'chart') renderChart();
   if (S.view.tab === 'debts') renderDebts();
+  if (S.view.tab === 'tracker') renderTracker();
   if (S.view.tab === 'money') renderMoney();
   if (S.view.tab === 'history') renderHistory();
   if (S.view.tab === 'settings') renderSettings();

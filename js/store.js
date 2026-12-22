@@ -4,6 +4,7 @@
 
 import { saveVault, saveLegacy, clearPlaintextStores } from './db.js';
 import { buildTimeline, createdMonthFromHistory } from './engine.js';
+import { validateTracker } from './tracker.js';
 import { horizonEnd, TODAY } from './format.js';
 
 export const S = {
@@ -82,14 +83,14 @@ export const putSettings = saveAll;
 // однажды упрётся в лимит чанка. Кольцевой буфер — подрезаем самое старое.
 export const HISTORY_LIMIT = 1000;
 
-function rememberDebtCreatedMonths() {
+function rememberDebtCreatedMonths(state = S.state) {
   for (const [entity, items] of [
-    ['installment', S.state.installments],
-    ['record', S.state.records.filter(r => !r.regularId && !r.installmentId && r.kind !== 'income')],
+    ['installment', state.installments],
+    ['record', state.records.filter(r => !r.regularId && !r.installmentId && r.kind !== 'income')],
   ]) {
     for (const item of items) {
       if (item.createdMonth) continue;
-      const month = createdMonthFromHistory(S.state, entity, item.id);
+      const month = createdMonthFromHistory(state, entity, item.id);
       if (month) item.createdMonth = month;
     }
   }
@@ -105,11 +106,11 @@ function rememberDebtCreatedMonths() {
 // Вызывается из СЕМАНТИЧЕСКИХ точек вьюх, а не из saveAll: generic-сохранение не
 // знает, что именно изменилось. Персист не делает — его делает saveAll рядом,
 // иначе на каждое действие уходило бы две записи снимка.
-export function logChange(e, act, obj, extra) {
-  if (!S.state) return;
-  const h = (S.state.history ||= []);
+export function logChange(e, act, obj, extra, state = S.state) {
+  if (!state) return;
+  const h = (state.history ||= []);
   // Событие создания может уйти из кольцевого лога: сначала закрепляем его месяц.
-  if (h.length >= HISTORY_LIMIT) rememberDebtCreatedMonths();
+  if (h.length >= HISTORY_LIMIT) rememberDebtCreatedMonths(state);
   h.push({
     t: Date.now(), e, act,
     id: obj?.id ?? null,
@@ -148,6 +149,7 @@ export async function adoptStateJSON(json, isCurrent) {
     // Снимок со старого устройства (или из бэкапа до 1.8.0) лога не содержит.
     history: d.history || [],
   };
+  validateTracker(state);
   const local = !isCurrent;
   if (local) { localRevision++; markDirty(); } // импорт — такая же локальная правка
   const revision = localRevision;

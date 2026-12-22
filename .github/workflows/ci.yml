@@ -72,6 +72,8 @@ jobs:
         env:
           TRACE_PROBE: ${{ inputs.mode == 'trace-probe' && 'boot' || '' }}
         run: node tools/smoke.mjs
+      - name: Трекер и импорт .mmbackup
+        run: npm run smoke:tracker
       - name: Сохранность синхронизации (IndexedDB, офлайн, конфликт)
         run: npm run smoke:sync
       - name: Долги и сохранение слотов рассрочек
