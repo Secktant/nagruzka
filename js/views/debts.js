@@ -4,6 +4,7 @@
 // пишется только по «Сохранить».
 
 import { S, recalc, putInstallment, deleteInstallment, logChange, diffFields } from '../store.js';
+import { categoryFields, expenseCategory } from './tracker.js';
 import { render } from '../render.js';
 import { $, $$, esc, uid, parseMoney, fmtNumEditor, moneyInput, openModal, closeModal } from '../dom.js';
 import { bankChipsHTML, wireBankChips, selectedBank } from '../chips.js';
@@ -238,6 +239,7 @@ function openDebtForm(instId) {
         ${moneyInput('perPeriod', inst?.perPeriod ?? '', `placeholder="5 000" ${dis}`)}
       </label>
     </div>
+    ${locked ? '' : expenseCategory(inst)}
     ${!isNew && !locked ? `
     <label>Последний платёж не позже
       <select name="endPeriod">${endOptions(inst?.endPeriod || '', firstFuture)}</select>
@@ -731,7 +733,7 @@ function openDebtForm(instId) {
         if (!confirm(`Платежи (${fmtMoney(planSum)}) больше общей суммы (${fmtMoney(total)}) на ${fmtMoney(planSum - total)} — это переплата.\n\nСохранить как есть?`)) return;
       }
       const rec = {
-        id: uid('inst'), name, total, perPeriod: per || plan[0].amount,
+        id: uid('inst'), name, total, ...categoryFields(form), perPeriod: per || plan[0].amount,
         bank: selectedBank(), firstPeriod: plan[0].period, plan,
         createdMonth: todayISO(new Date()).slice(0, 7),
         endPeriod: form.endPeriod.value || null,
@@ -756,7 +758,7 @@ function openDebtForm(instId) {
       const draft = draftStateFor();
       S.state.records = draft.records;
       // В логе одно событие: сумма, банк и число платежей; сохраняем полный снимок.
-      const next = { name, perPeriod: per || inst.perPeriod, bank: selectedBank(), total,
+      const next = { ...categoryFields(form), name, perPeriod: per || inst.perPeriod, bank: selectedBank(), total,
         plan: draft.installments.find(i => i.id === inst.id).plan, endPeriod: form.endPeriod?.value || null };
       const d = diffFields({ ...inst, endPeriod: inst.endPeriod || null, count: payRows.filter(r => !r.paid).length }, { ...next, count: plan.length },
         ['name', 'total', 'bank', 'endPeriod', 'count']);

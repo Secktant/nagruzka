@@ -4,7 +4,7 @@
 //   ТРИВИАЛ — багфиксы/мелочи, МИНОР — новые фичи, МАЖОР — крупные изменения.
 // Это ЕДИНСТВЕННЫЙ источник версии (её же показывает метка в углу) и ключ
 // инвалидации кэша: activate удаляет все кэши, кроме текущего CACHE.
-const CACHE = 'nagruzka-1.14.0';
+const CACHE = 'nagruzka-1.15.0';
 const ASSETS = [
   './',
   'index.html',
@@ -17,6 +17,8 @@ const ASSETS = [
   'js/dom.js',
   'js/store.js',
   'js/tracker.js',
+  'js/tracker-report.js',
+  'js/views/operation.js',
   'js/views/tracker.js',
   'js/mmbackup.js',
   'js/mm-worker.js',

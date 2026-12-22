@@ -151,7 +151,8 @@ try {
   await a.page.evaluate(async () => {
     const { newTracker } = await import('/js/tracker.js');
     const tracker = newTracker('2026-01-01', 1000000);
-    tracker.entries.push({ id: 'one', date: '2026-01-02', cents: -70000, category: 'Связь' });
+    tracker.styles = [{kind:'expenses',name:'Связь',color:'#cc2200',symbol:'mobile1'}];
+    tracker.entries.push({ tags:['Тест'], id: 'one', date: '2026-01-02', cents: -70000, category: 'Связь' });
     qa.S.state.settings.tracker = tracker;
     await qa.saveAll();
   });

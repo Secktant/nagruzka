@@ -5,6 +5,8 @@
 // функций db.js, ни sync-ui. Всё это осталось в settings.js.
 
 import { S, putRegular, deleteRegular, putSettings, logChange, diffFields } from '../store.js';
+import { categoryFields, expenseCategory } from './tracker.js';
+import { stalePaymentDraft } from './periods.js';
 import { render } from '../render.js';
 import { $, $$, esc, uid, parseMoney, moneyInput, openModal, closeModal } from '../dom.js';
 import { bankChipsHTML, wireBankChips, selectedBank } from '../chips.js';
@@ -143,6 +145,7 @@ function freezePast(reg) {
 }
 
 function openRegularForm(regId) {
+  const original = S.state;
   const reg = regId ? S.state.regulars.find(r => r.id === regId) : null;
   const isNew = !reg;
 
@@ -170,6 +173,7 @@ function openRegularForm(regId) {
     ${isNew ? '<p class="hint">Новый платёж появится только в будущих периодах — прошлое не трогаем.</p>' : ''}
     <div class="lbl-like">Банк</div>
     ${bankChipsHTML(reg?.bank || null)}
+    ${expenseCategory(reg)}
     <div class="form-actions">
       ${!isNew ? `<button type="button" class="btn danger" id="reg-delete">Удалить</button>` : ''}
       <span class="spacer"></span>
@@ -183,6 +187,7 @@ function openRegularForm(regId) {
 
   const delBtn = $('#reg-delete');
   if (delBtn) delBtn.onclick = async () => {
+    if (stalePaymentDraft(original)) return;
     if (!confirm(`Удалить «${reg.name}»? История останется, будущие периоды очистятся.`)) return;
     freezePast(reg);
     logChange('regular', 'delete', reg);
@@ -193,10 +198,12 @@ function openRegularForm(regId) {
 
   $('#reg-form').onsubmit = async e => {
     e.preventDefault();
+    if (stalePaymentDraft(original)) return;
     const f = e.target;
     const data = {
       name: f.name.value.trim(),
       amount: parseMoney(f.amount.value),
+      ...categoryFields(f),
       schedule: f.schedule.value,
       active: f.active.checked,
       bank: selectedBank(),
@@ -214,7 +221,7 @@ function openRegularForm(regId) {
       // Вкл/выкл — отдельное событие, а не правка поля: в ленте это разные строки
       // («выключен Каршеринг» читается, «active: true → false» нет).
       const d = diffFields(reg, data, ['name', 'amount', 'schedule', 'bank']);
-      if (d || reg.active !== data.active) freezePast(reg);
+      if (d || reg.active !== data.active || (reg.trackerCategory || '') !== (data.trackerCategory || '')) freezePast(reg);
       if (reg.active !== data.active) logChange('regular', data.active ? 'on' : 'off', reg);
       Object.assign(reg, data);
       if (d) logChange('regular', 'edit', reg, d);

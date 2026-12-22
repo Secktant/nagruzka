@@ -1,18 +1,36 @@
+import { appearance, badge, kindTabs, openOperation, stylePicker } from './operation.js';
+import { report, reportRange } from '../tracker-report.js';
 import { S, adoptStateJSON, logChange } from '../store.js';
 import { render } from '../render.js';
 import { exportState } from '../db.js';
 import { $, esc, uid, openModal, closeModal } from '../dom.js';
 import { icon } from '../icons.js';
-import { fmtMonth, fmtPeriod } from '../engine.js';
+import { fmtMonth } from '../engine.js';
 import { todayISO, fmtPeriodFull } from '../format.js';
 import { balance, linkExpense, matches, newTracker, parseCents, prepareImport, unlinkExpense } from '../tracker.js';
 
 const today = () => todayISO(new Date());
 const money = cents => (cents / 100).toLocaleString('ru-RU', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₽';
 const signed = cents => (cents > 0 ? '+' : '') + money(cents);
-const amountText = cents => String(cents / 100).replace('.', ',');
 const cancel = '<button type="button" class="btn" data-close>Отмена</button>';
-let month = today().slice(0, 7);
+const modes = { day: 'День', week: 'Неделя', month: 'Месяц', year: 'Год', custom: 'Период' };
+let mode = 'month';
+let anchor = today(), end = anchor;
+try {
+  const saved = JSON.parse(localStorage.getItem('trackerPeriod'));
+  if (saved && typeof saved.mode === 'string' && Object.hasOwn(modes, saved.mode)) {
+    if (saved.mode !== 'custom' && !saved.anchor) mode = saved.mode;
+    else {
+      const [a,b] = reportRange(saved.mode, saved.anchor, saved.end);
+      if (a <= today() && (saved.mode !== 'custom' || b <= today())) {
+        mode = saved.mode;
+        anchor = a;
+        end = b;
+      }
+    }
+  }
+} catch {}
+let income = false;
 let filter = '';
 let showFeed = false;
 let busy = false;
@@ -59,71 +77,15 @@ function options(names, selected, label = 'Категория') {
     `<option value="${esc(name)}" ${name === selected ? 'selected' : ''}>${esc(name)}</option>`).join('');
 }
 
-function formHTML(t, entry, inline = false) {
-  const income = entry?.cents > 0;
-  const names = income ? t.incomes : t.expenses;
-  return `<form class="form tracker-form" id="${inline ? 'tracker-entry' : 'tracker-edit'}">
-    ${inline ? '' : `<h3>${entry ? 'Изменить операцию' : 'Новая операция'}</h3>`}
-    <div class="tracker-kinds">
-      <button type="button" data-kind="expense" aria-pressed="${!income}">Расход</button>
-      <button type="button" data-kind="income" aria-pressed="${income}">Доход</button>
-    </div>
-    <div class="tracker-inputs">
-      <input name="amount" required inputmode="decimal" aria-label="Сумма в рублях" placeholder="Сумма, ₽"
-        value="${entry ? amountText(Math.abs(entry.cents)) : ''}">
-      <select name="category" aria-label="Категория" required>${options(names, entry?.category)}</select>
-      ${inline ? '<button class="btn primary">Добавить</button>' : ''}
-    </div>
-    <details ${inline ? '' : 'open'}>
-      <summary>Дата и комментарий</summary>
-      ${dateField(entry?.date || today(), entry && entry.date < t.start ? entry.date : t.start)}
-      <label>Комментарий<input name="note" maxlength="4096" placeholder="Необязательно" value="${esc(entry?.note || '')}"></label>
-    </details>
-    ${inline ? '' : `<div class="form-actions">${entry ? '<button type="button" class="btn danger" data-delete>Удалить</button>' : ''}
-      <span class="spacer"></span>${cancel}<button class="btn primary">${entry ? 'Сохранить' : 'Добавить'}</button></div>`}
-  </form>`;
+export function expenseCategory(item, hidden = false) {
+  const t = S.state.settings.tracker;
+  return t ? `<label id="expense-category" ${hidden ? 'hidden' : ''}>Категория расхода
+    <select name="trackerCategory">${options(t.expenses, item?.trackerCategory, 'Выбрать при оплате')}</select></label>` : '';
 }
 
-function wireEntry(form, original, entry) {
-  const t = original.settings.tracker;
-  const f = form.elements;
-  let income = entry?.cents > 0;
-  const kinds = form.querySelectorAll('[data-kind]');
-  for (const button of kinds) button.onclick = () => {
-    income = button.dataset.kind === 'income';
-    for (const other of kinds) other.setAttribute('aria-pressed', String(other === button));
-    f.category.innerHTML = options(income ? t.incomes : t.expenses);
-    f.amount.focus();
-  };
-  if (entry) form.querySelector('[data-delete]').onclick = () => {
-    if (!confirm('Удалить операцию на ' + money(Math.abs(entry.cents)) + '?')) return;
-    commit(original, next => {
-      const tracker = next.settings.tracker;
-      tracker.entries = tracker.entries.filter(e => e.id !== entry.id);
-    }, () => { filter = ''; });
-  };
-  form.onsubmit = event => {
-    event.preventDefault();
-    const date = f.date.value;
-    const category = f.category.value;
-    const note = f.note.value.trim();
-    commit(original, next => {
-      const amount = parseCents(f.amount.value);
-      if (amount <= 0) throw Error('Введите положительную сумму.');
-      const row = { id: entry?.id || uid('op'), date, category, cents: income ? amount : -amount };
-      if (note) row.note = note;
-      const entries = next.settings.tracker.entries;
-      if (entry && entry.date < t.start && date >= t.start)
-        throw Error('Историю до начала учёта нельзя перенести через границу начального остатка.');
-      if (entry) entries[entries.findIndex(e => e.id === entry.id)] = row;
-      else entries.unshift(row);
-    }, () => {
-      month = date.slice(0, 7);
-      showFeed = true;
-      filter = '';
-      if (form.id === 'tracker-entry') requestAnimationFrame(() => $('#tracker-entry [name=amount]')?.focus());
-    });
-  };
+export function categoryFields(form) {
+  const select = form.elements.trackerCategory;
+  return select ? { trackerCategory: select.closest('label').hidden ? '' : select.value } : {};
 }
 
 function manageCategories(original) {
@@ -133,15 +95,21 @@ function manageCategories(original) {
     <label>Тип<select name="kind"><option value="expenses">Расходы</option><option value="incomes">Доходы</option></select></label>
     <label>Категория<select name="current"></select></label>
     <label>Название<input name="title" required maxlength="100"></label>
+    <div class="op-style"></div>
     <div class="form-actions">${cancel}<button class="btn primary">Сохранить</button></div>
     </form>`);
   const form = $('#tracker-categories');
   const f = form.elements;
+  let readStyle;
+  f.kind.value = income ? 'incomes' : 'expenses';
   f.kind.onchange = () => {
     f.current.innerHTML = options(t[f.kind.value], null, 'Новая категория');
-    f.title.value = '';
+    f.current.onchange();
   };
-  f.current.onchange = () => { f.title.value = f.current.value; };
+  f.current.onchange = () => {
+    f.title.value = f.current.value;
+    readStyle = stylePicker(form, appearance(t, f.kind.value, f.current.value));
+  };
   f.kind.onchange();
   form.onsubmit = event => {
     event.preventDefault();
@@ -149,6 +117,9 @@ function manageCategories(original) {
     commit(original, next => {
       const ledger = next.settings.tracker;
       if (!name || (name !== old && ledger[kind].includes(name))) throw Error('Укажите уникальное название.');
+      ledger.styles = (ledger.styles || []).filter(s =>
+        ledger[s.kind].includes(s.name) && (s.kind !== kind || (s.name !== old && s.name !== name)));
+      ledger.styles.push({ kind, name, ...readStyle() });
       if (!old) ledger[kind].push(name);
       else {
         ledger[kind][ledger[kind].indexOf(old)] = name;
@@ -193,9 +164,10 @@ async function preview(original, input) {
       alert('Экран или данные изменились. Повторите выбор копии.');
       return;
     }
-    const { tracker, added, skipped, fresh } = prepareImport(original.settings.tracker, data, today());
+    const { tracker, added, skipped, fresh, enriched } = prepareImport(original.settings.tracker, data, today());
     modal(`<div class="form"><h3>Переезд из «Финансов»</h3>
       <p>${added ? 'Будет добавлено операций: ' + added : 'Новых операций нет'}</p>
+      ${enriched ? `<p>Дополнений к оформлению и тегам: ${enriched}</p>` : ''}
       <p>Категорий в копии: ${data.expenses.length + data.incomes.length} · Без категории: ${data.uncategorized}</p>
       <p>Остаток в копии: <b>${money(data.balance)}</b></p>
       <p>После переноса: <b>${money(balance(tracker))}</b></p>
@@ -204,10 +176,10 @@ async function preview(original, input) {
       <p class="hint">Пропущено повторных или пересекающихся записей: ${skipped}. Удалено в источнике: ${data.deleted}.
       С удалённых счетов: ${data.excluded}. Переводов вне ленты: ${data.transfers}.</p>
       <p class="hint">Перед переносом сохраните зашифрованную копию .nz в настройках.</p>
-      <div class="form-actions">${cancel}<button class="btn primary" id="mm-confirm" ${fresh || added ? '' : 'disabled'}>Перенести</button></div></div>`);
+      <div class="form-actions">${cancel}<button class="btn primary" id="mm-confirm" ${fresh || added || enriched ? '' : 'disabled'}>Перенести</button></div></div>`);
     $('#mm-confirm').onclick = () => commit(original, next => {
       next.settings.tracker = tracker;
-    }, () => { filter = ''; month = today().slice(0, 7); });
+    }, () => { filter = ''; anchor = end = today(); setMode('month'); });
   } catch (err) {
     alert(err.message);
   } finally {
@@ -216,46 +188,175 @@ async function preview(original, input) {
   }
 }
 
-function monthBar() {
-  const [year, m] = month.split('-').map(Number);
-  return `<div class="month-nav">
-    <button data-step="-1" aria-label="Предыдущий месяц трат">${icon('chevronLeft')}</button>
-    <label class="tracker-month">${fmtMonth(year, m)}
-      <input type="month" aria-label="Месяц трат" value="${month}" max="${today().slice(0, 7)}"></label>
-    <button data-step="1" aria-label="Следующий месяц трат" ${month >= today().slice(0,7) ? 'disabled' : ''}>${icon('chevronRight')}</button>
-    </div>`;
+function setMode(value) {
+  mode = value;
+  filter = '';
+  // Текущий период следует за сегодняшним днём, выбранный прошлый остаётся на месте.
+  const [from, to] = reportRange(mode, anchor, end);
+  const saved = mode !== 'custom' && from <= today() && today() <= to ? { mode } : { mode, anchor, end };
+  try { localStorage.setItem('trackerPeriod', JSON.stringify(saved)); } catch {}
 }
 
-function summary(t, entries) {
-  let income = 0, spent = 0;
-  const totals = new Map();
-  for (const e of entries) {
-    if (e.cents > 0) income += e.cents;
-    else {
-      spent -= e.cents;
-      totals.set(e.category, (totals.get(e.category) || 0) - e.cents);
-    }
-  }
-  const sorted = [...totals].sort((a, b) => b[1] - a[1]);
-  const color = name => `var(--tc${t.expenses.indexOf(name) % 6})`;
-  return `<div class="card tracker-total">
-      <span class="hint">Остаток на сегодня</span><strong id="tracker-balance">${money(balance(t))}</strong>
-      <div class="tracker-row"><span>Доходы за месяц<b class="tr-in">${signed(income)}</b></span>
-      <span>Расходы за месяц<b class="tr-out">${signed(-spent)}</b></span></div>
+function rangeTitle([a, b]) {
+  if (mode === 'month') return fmtMonth(+a.slice(0,4), +a.slice(5,7));
+  if (mode === 'year') return a.slice(0,4);
+  if (a === b) return fmtPeriodFull(a);
+  const short = day => new Date(day).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  return a.slice(0,4) === b.slice(0,4) ? short(a) + ' — ' + short(b) + ' ' + b.slice(0,4) :
+    a.split('-').reverse().join('.') + ' — ' + b.split('-').reverse().join('.');
+}
+
+function canStep(step) {
+  const [a,b] = reportRange(mode, anchor, end, step);
+  return a.length === 10 && a >= '0001-01-01' && a <= today() && (mode !== 'custom' || b <= today());
+}
+
+function chooseDates() {
+  const [a, b] = reportRange(mode, anchor, end);
+  modal(`<form id="tr-dates" class="form"><h3>Выбор периода</h3>
+    <label>С<input type="date" name="from" value="${a}" max="${today()}" required></label>
+    <label>По<input type="date" name="to" value="${b > today() ? today() : b}" max="${today()}" required></label>
+    <div class="form-actions">${cancel}<button class="btn primary">Показать</button></div></form>`);
+  $('#tr-dates').onsubmit = e => {
+    e.preventDefault();
+    const { from, to } = e.target.elements;
+    if (from.value > to.value) return alert('Конец периода раньше начала.');
+    anchor = from.value;
+    end = to.value;
+    setMode('custom');
+    closeModal();
+    renderTracker();
+  };
+}
+
+function dashboard(t, data, range, linked) {
+  const { groups, total, rows } = data;
+  const kind = income ? 'incomes' : 'expenses';
+  let offset = 0;
+  const slices = groups.map(([name, sum]) => {
+    const { color } = appearance(t, kind, name);
+    const percent = sum * 100 / total;
+    const gap = groups.length === 1 ? 0 : Math.min(.36, percent / 5);
+    const part = `<circle cx="100" cy="100" r="80" pathLength="100" fill="none" stroke="${color}" stroke-width="34"
+      stroke-dasharray="${percent - gap} 100" stroke-dashoffset="${-offset}" data-category="${esc(name)}">
+      <title>${esc(name)} · ${money(sum)}</title></circle>`;
+    offset += percent;
+    return part;
+  });
+  return `<div class="tr-report">
+    ${kindTabs(income)}
+    <div class="tr-period">${Object.entries(modes).map(([key, label]) =>
+      `<button data-mode="${key}" aria-pressed="${key === mode}">${label}</button>`).join('')}</div>
+    <div class="tr-arrows">
+      <button data-step="-1" aria-label="Назад по времени" ${canStep(-1) ? '' : 'disabled'}>${icon('chevronLeft')}</button>
+      <button id="tr-range">${rangeTitle(range)}</button>
+      <button data-step="1" aria-label="Вперёд по времени" ${canStep(1) ? '' : 'disabled'}>${icon('chevronRight')}</button>
     </div>
-    <div class="card tracker-breakdown"><h3>Куда ушли деньги</h3>
-      ${spent ? `<div class="tr-strip">${sorted.map(([name, value]) =>
-        `<i style="flex:${value};background:${color(name)}"></i>`).join('')}</div>` : '<p class="hint">За месяц расходов пока нет.</p>'}
-      ${sorted.map(([name, value]) => `<button class="tr-line" data-category="${esc(name)}" aria-pressed="${filter === name}">
-        <i style="background:${color(name)}"></i><span>${esc(name)}</span>
-        <small>${Math.round(value * 100 / spent)}%</small><b>${money(value)}</b></button>`).join('')}
-    </div>`;
+    <div class="tr-content">
+      <div class="tr-graphic"><div class="tr-plot">
+        <svg viewBox="0 0 200 200" aria-label="По категориям">
+          <circle cx="100" cy="100" r="80" fill="none" stroke="var(--border)" stroke-width="34"/>
+          <circle cx="100" cy="100" r="58" fill="none" stroke="var(--border)" stroke-width="1.5" stroke-dasharray="4 2"/>
+          <g transform="rotate(-90 100 100)">${slices.join('')}</g>
+        </svg>
+        <div class="tr-center"><span>${income ? 'Доходы' : 'Расходы'}</span><strong style="font-size:${Math.min(10, 94 / money(total).length)}cqw">${money(total)}</strong></div>
+      </div>
+        <button id="tracker-add" aria-label="Добавить операцию">${icon('plus')}</button>
+      </div>
+      <div class="tr-details">
+        <div class="tr-switch"><button data-feed-tab="summary" aria-pressed="${!showFeed}">По категориям</button>
+          <button data-feed-tab="feed" aria-pressed="${showFeed}">Лента · ${rows.length}</button></div>
+        ${showFeed ? feed(rows, linked, t) : groups.map(([name, sum]) =>
+          `<button class="tr-line" data-category="${esc(name)}">
+            ${badge(appearance(t, kind, name))}<span>${esc(name)}</span>
+            <small>${sum * 100 / total < .5 ? '&lt;1' : Math.round(sum * 100 / total)}%</small><b>${money(sum)}</b></button>`).join('') ||
+          '<p class="hint">За этот период нет операций.</p>'}
+      </div>
+    </div>
+
+  </div>`;
 }
 
-function feed(entries, linked) {
+function wireDashboard(root, original, data) {
+  const t = original.settings.tracker;
+  function step(n) {
+    if (!canStep(n)) return;
+    [anchor, end] = reportRange(mode, anchor, end, n);
+    setMode(mode);
+    renderTracker();
+  }
+  for (const b of root.querySelectorAll('[data-step]')) b.onclick = () => step(+b.dataset.step);
+  for (const b of root.querySelectorAll('[data-kind]')) b.onclick = () => {
+    income = b.dataset.kind === 'income';
+    filter = '';
+    renderTracker();
+  };
+  for (const b of root.querySelectorAll('[data-mode]')) b.onclick = () => {
+    if (b.dataset.mode === 'custom') return chooseDates();
+    anchor = end = today();
+    setMode(b.dataset.mode);
+    renderTracker();
+  };
+  $('#tr-range').onclick = chooseDates;
+  const plot = $('.tr-plot');
+  let start;
+  plot.ontouchstart = e => { start = e.touches.length === 1 ? e.touches[0] : null; };
+  plot.ontouchend = e => {
+    if (!start) return;
+    const dx = e.changedTouches[0].clientX - start.clientX;
+    if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(e.changedTouches[0].clientY - start.clientY))
+      step(dx < 0 ? 1 : -1);
+  };
+  $('#tr-categories').onclick = () => manageCategories(original);
+  for (const b of root.querySelectorAll('[data-feed-tab]')) b.onclick = () => {
+    showFeed = b.dataset.feedTab === 'feed';
+    filter = '';
+    renderTracker();
+  };
+  for (const b of root.querySelectorAll('[data-category], [data-clear]')) b.onclick = () => {
+    showFeed = true;
+    filter = b.dataset.category || '';
+    renderTracker();
+    $('.tr-details').scrollIntoView({ block: 'nearest' });
+  };
+  function edit(entry) {
+    if (entry && original.records.some(r => r.trackerId === entry.id))
+      return alert('Операция связана с платежом. Сначала снимите отметку оплаты в «Периодах».');
+    openOperation(t, entry, today(), income, row => {
+      commit(original, next => {
+        const entries = next.settings.tracker.entries;
+        if (entry && entry.date < t.start && row.date >= t.start)
+          throw Error('Историю до начала учёта нельзя перенести через границу начального остатка.');
+        if (!row.note) delete row.note;
+        row.id = entry?.id || uid('op');
+        if (entry) entries[entries.findIndex(e => e.id === entry.id)] = row;
+        else entries.unshift(row);
+      }, () => {
+        const [a, b] = reportRange(mode, anchor, end);
+        if (row.date < a || row.date > b) {
+          anchor = end = row.date;
+          setMode(mode === 'custom' ? 'day' : mode);
+        }
+        income = row.cents > 0;
+        filter = '';
+      });
+    }, () => {
+      if (!confirm('Удалить операцию на ' + money(Math.abs(entry.cents)) + '?')) return;
+      commit(original, next => {
+        const tracker = next.settings.tracker;
+        tracker.entries = tracker.entries.filter(e => e.id !== entry.id);
+      }, () => { filter = ''; });
+    });
+  }
+  $('#tracker-add').onclick = () => edit(null);
+  const byId = new Map(data.rows.map(e => [e.id,e]));
+  for (const b of root.querySelectorAll('[data-entry]')) b.onclick = () => edit(byId.get(b.dataset.entry));
+}
+
+function feed(entries, linked, t) {
   const groups = new Map();
   for (const e of entries) {
-    if (filter && (e.cents > 0 || e.category !== filter)) continue;
+    if (filter && e.category !== filter) continue;
     if (!groups.has(e.date)) groups.set(e.date, []);
     groups.get(e.date).push(e);
   }
@@ -263,43 +364,35 @@ function feed(entries, linked) {
     ${filter ? `<button class="btn small" data-clear>${esc(filter)} ×</button>` : ''}</div>
     ${groups.size ? [...groups.keys()].sort().reverse().map(date => {
       const rows = groups.get(date);
-      return `<div class="tracker-row tr-day"><span>${date === today() ? 'Сегодня, ' : ''}${fmtPeriod(date)}</span>
+      return `<div class="tracker-row tr-day"><span>${date === today() ? 'Сегодня, ' : ''}${fmtPeriodFull(date)}</span>
         <span>${signed(rows.reduce((total, e) => total + e.cents, 0))}</span></div>
         ${rows.map(e => {
           const payment = linked.get(e.id);
-          const detail = [payment && payment.name + ' · из «Периодов»', e.note].filter(Boolean).join(' · ');
+          const detail = [payment && payment.name + ' · из «Периодов»', e.tags?.map(tag => '#' + tag).join(' '), e.note].filter(Boolean).join(' · ');
           return `<button class="tr-line" data-entry="${esc(e.id)}">
-            <span class="tr-sign ${e.cents > 0 ? 'tr-in' : 'tr-out'}">${e.cents > 0 ? '↙' : '↗'}</span>
+            ${badge(appearance(t, income ? 'incomes' : 'expenses', e.category))}
             <span>${esc(e.category)}${detail ? `<small>${esc(detail)}</small>` : ''}</span>
             <b class="${e.cents > 0 ? 'tr-in' : ''}">${signed(e.cents)}</b></button>`;
         }).join('')}`;
-    }).join('') : '<p class="hint">Нет операций за выбранный месяц.</p>'}</div>`;
+    }).join('') : '<p class="hint">Нет операций за выбранный период.</p>'}</div>`;
 }
 
 export function renderTracker() {
   const original = S.state;
   const t = original.settings.tracker;
   const root = $('#view-tracker');
-  const entries = t?.entries.filter(e => e.date.startsWith(month + '-'));
-  if (filter && !entries?.some(e => e.category === filter && e.cents < 0)) filter = '';
+  const range = reportRange(mode, anchor, end);
+  const data = t && report(t.entries, range, income);
+  if (filter && !data?.groups.some(([name]) => name === filter)) filter = '';
   const linked = new Map(original.records.filter(r => r.trackerId).map(r => [r.trackerId, r]));
-  root.innerHTML = `<div class="section-head"><h2>Траты</h2>${t ? monthBar() : ''}</div>
+  root.innerHTML = `<div class="section-head"><h2>Траты</h2>${t ? `<div class="tr-balance">Остаток на сегодня<strong id="tracker-balance">${money(balance(t))}</strong></div>` : ''}</div>
     ${!t ? `<form id="tracker-start" class="card form">
       <h3>Основной счёт</h3>
       <label>Первый день учёта<input type="date" name="date" value="${today()}" max="${today()}" required></label>
       <label>Остаток на начало дня, ₽<input name="opening" value="0" inputmode="decimal" required></label>
       <button class="btn primary">Начать учёт</button>
       <p class="hint">Уже ведёте учёт в «Финансах»? Выберите копию ниже, чтобы перенести остаток и историю.</p></form>` :
-      `<div class="tracker-layout" data-feed="${showFeed}">
-        <div class="card tracker-quick">${formHTML(t, null, true)}</div>
-        ${summary(t, entries)}
-        <button class="btn primary" id="tracker-add">${icon('plus')} Добавить операцию</button>
-        <div class="tracker-kinds tr-switch">
-          <button type="button" aria-pressed="${!showFeed}" data-feed-tab="summary">Сводка</button>
-          <button type="button" aria-pressed="${showFeed}" data-feed-tab="feed">Лента</button>
-        </div>
-        ${feed(entries, linked)}
-      </div>`}
+      dashboard(t, data, range, linked)}
     <div class="tracker-tools">
       ${t ? '<button class="btn small" id="tr-categories">Категории</button>' : ''}
       <button class="btn small" id="mm-open">Импорт .mmbackup</button>
@@ -315,40 +408,7 @@ export function renderTracker() {
     };
     return;
   }
-  function selectMonth(value) {
-    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value) || value > today().slice(0,7)) return;
-    month = value;
-    filter = '';
-    renderTracker();
-  }
-  root.querySelector('input[type=month]').onchange = e => selectMonth(e.target.value);
-  for (const b of root.querySelectorAll('[data-step]')) b.onclick = () => {
-    const [year, m] = month.split('-').map(Number);
-    selectMonth(todayISO(new Date(year, m - 1 + Number(b.dataset.step), 1)).slice(0,7));
-  };
-  $('#tr-categories').onclick = () => manageCategories(original);
-  for (const b of root.querySelectorAll('[data-feed-tab]')) b.onclick = () => {
-    showFeed = b.dataset.feedTab === 'feed';
-    filter = '';
-    renderTracker();
-  };
-  wireEntry($('#tracker-entry'), original);
-  function edit(entry) {
-    if (entry && linked.has(entry.id)) {
-      alert('Операция связана с платежом. Сначала снимите отметку оплаты в «Периодах».');
-      return;
-    }
-    modal(formHTML(t, entry));
-    wireEntry($('#tracker-edit'), original, entry);
-    $('#tracker-edit [name=amount]').focus();
-  }
-  $('#tracker-add').onclick = () => edit(null);
-  for (const b of root.querySelectorAll('[data-entry]')) b.onclick = () => edit(entries.find(e => e.id === b.dataset.entry));
-  for (const b of root.querySelectorAll('[data-category], [data-clear]')) b.onclick = () => {
-    showFeed = true;
-    filter = filter === b.dataset.category ? '' : b.dataset.category || '';
-    renderTracker();
-  };
+  wireDashboard(root, original, data);
 }
 
 // Один снимок содержит и отметку оплаты, и ссылку на расход.
@@ -376,9 +436,9 @@ export function trackPayment(period, payment, checked) {
     save();
     return;
   }
-  const remembered = payment.trackerCategory ||
-    original.regulars.find(r => r.id === payment.regularId)?.trackerCategory ||
-    original.installments.find(i => i.id === payment.installmentId)?.trackerCategory;
+  const source = payment.regularId ? original.regulars.find(r => r.id === payment.regularId)
+    : original.installments.find(i => i.id === payment.installmentId);
+  const remembered = source ? source.trackerCategory : payment.trackerCategory;
   modal(`<form id="tracker-pay" class="form">
     <h3>${esc(payment.name)} · ${money(cents)}</h3>
     ${dateField(today(), t.start)}

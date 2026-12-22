@@ -22,6 +22,11 @@ with tempfile.TemporaryDirectory() as tmp:
         INSERT INTO account_balance VALUES ('a',859950);
         CREATE TABLE category(uid, title, type, position, isRemoved);
         INSERT INTO category VALUES ('c','Связь','Expense',1,0);
+        ALTER TABLE category ADD COLUMN color;
+        ALTER TABLE category ADD COLUMN icon;
+        UPDATE category SET color=4279312947, icon='mobile1';
+        CREATE TABLE tag(uid,name,isRemoved);
+        INSERT INTO tag VALUES ('tag','Тест',0);
         CREATE TABLE transfer(isRemoved);
         CREATE TABLE "transaction"(uid, date, type, amountInAccountCurrency,
                                    accountCurrencyCode, comment, created, isRemoved);
@@ -33,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp:
             ('ignored','2026-12-02','Expense',200,'RUB',NULL,5,0);
         CREATE TABLE sync_link(entityType, entityUid, otherType, otherUid, isRemoved);
         INSERT INTO sync_link VALUES
-            ('Transaction','one','Account','a',0), ('Transaction','two','Account','a',0),
+            ('Transaction','one','Tag','tag',0), ('Transaction','one','Account','a',0), ('Transaction','two','Account','a',0),
             ('Transaction','salary','Account','a',0), ('Transaction','ignored','Account','old',0),
             ('Transaction','one','Category','c',0), ('Transaction','two','Category','c',0);
     """)
@@ -150,12 +155,14 @@ async function testImport(page) {
   const t = saved.settings.tracker;
   assert.equal((await page.locator('#tracker-balance').innerText()).replace(/\s/g, ''), '8599,50₽');
   assert.equal(t.opening, 0);
+  assert.equal(t.styles[0].color, '#112233');
+  assert.deepEqual(t.entries.find(e => e.id === 'mm:one').tags, ['Тест']);
   assert.deepEqual(t.entries.map(e => e.id).sort(), ['mm:one', 'mm:salary', 'mm:two']);
   assert.deepEqual(t.entries.map(e => e.cents).sort((a, b) => a - b), [-70025, -70025, 1000000]);
   assert.equal(t.entries.find(e => e.id === 'mm:salary').category, 'Без категории');
   assert.equal(t.entries.filter(e => e.category === 'Связь').length, 2);
   await page.locator('[data-feed-tab=feed]').click();
-  await page.getByText('<img src=x>', { exact: true }).waitFor();
+  await page.getByText('#Тест · <img src=x>', { exact: true }).waitFor();
   assert.equal(await page.locator('#view-tracker img[src=x]').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 
@@ -182,12 +189,105 @@ async function testImport(page) {
   assert.deepEqual(await state(page), saved, 'трекер пережил восстановление .nz и перезапуск');
 }
 
+async function testDashboard(page) {
+  await page.clock.setFixedTime(new Date('2026-12-22T12:00:00+04:00'));
+  await page.locator('#tracker-start [name=date]').fill('2026-12-01');
+  await page.locator('#tracker-start [name=opening]').fill('10000');
+  await page.locator('#tracker-start button').click();
+  await page.locator('#tracker-add').waitFor();
+  await page.evaluate(async () => {
+    const { S, saveAll } = await import('/js/store.js');
+    S.state.installments.push({ id:'test', name:'Тест', total:9000, perPeriod:3000,
+      firstPeriod:'2026-12-15', plan:[{period:'2026-12-15',amount:2000},
+        {period:'2026-12-31',amount:3000},{period:'2027-01-15',amount:4000}] });
+    await saveAll();
+  });
+  const click = selector => page.locator(selector).click();
+  const close = () => page.locator('#modal').waitFor({state:'hidden'});
+  await click('#tr-categories');
+  await page.locator('#tracker-categories [name=current]').selectOption('Дом');
+  await click('[data-color="#f0798b"]');
+  await click('[data-symbol="key"]');
+  await click('#tracker-categories .primary');
+  await close();
+  await click('[data-mode=week]');
+  await click('#tracker-add');
+  const form = page.locator('#tracker-entry');
+  await form.locator('[name=amount]').fill('1999,50');
+  await click('#op-calc');
+  await form.locator('[name=operand]').fill('0,50');
+  await click('#op-equal');
+  await click('[data-choice="Дом"]');
+  await click('[data-date="2026-12-21"]');
+  await form.locator('[name=tag]').fill('<b>тег</b>');
+  await click('#tag-add');
+  await click('#tracker-entry .primary');
+  await close();
+  assert.equal(await page.locator('.tr-plot circle[data-category="Дом"]').getAttribute('stroke'),'#f0798b');
+  assert.equal(await page.locator('.tr-center strong').innerText().then(s => s.replace(/\s/g,'')),'2000₽');
+  await click('.tr-line[data-category="Дом"]');
+  await page.getByText('#<b>тег</b>', {exact:true}).waitFor();
+  assert.equal(await page.locator('.tracker-feed small b').count(),0);
+  await click('[data-feed-tab=summary]');
+  await click('[data-mode=custom]');
+  await page.locator('#tr-dates [name=from]').fill('2026-12-22');
+  await click('#tr-dates .primary');
+  assert.equal((await page.locator('.tr-center strong').innerText()).replace(/\s/g,''),'0₽');
+  await click('[data-mode=week]');
+  await click('.tab[data-tab=debts]');
+  await click('[data-debt=test]');
+  await page.locator('#debt-form [name=trackerCategory]').selectOption('Дом');
+  await click('#debt-form .primary');
+  await close();
+  await click('.tab[data-tab=money]');
+  await click('#add-regular');
+  await page.locator('#reg-form [name=name]').fill('Связь');
+  await page.locator('#reg-form [name=amount]').fill('800');
+  await page.locator('#reg-form [name=trackerCategory]').selectOption('Связь');
+  await click('#reg-form .primary');
+  await close();
+  assert.ok((await state(page)).regulars.some(r => r.trackerCategory === 'Связь'));
+  await click('.tab[data-tab=periods]');
+  await click('[data-add-pay="2026-12-31"]');
+  await click('[data-sign=owed]');
+  assert.equal(await page.locator('#expense-category').isVisible(),false);
+  await click('[data-sign=expense]');
+  await page.locator('#pay-form [name=trackerCategory]').selectOption('Кафе');
+  await page.locator('#pay-form [name=name]').fill('Разовый');
+  await page.locator('#pay-form [name=amount]').fill('750');
+  await click('#pay-form .primary');
+  await close();
+  assert.ok((await state(page)).records.some(r => r.trackerCategory === 'Кафе'));
+  await click('[data-pay="2026-12-15|v|test"]');
+  assert.equal(await page.locator('#tracker-pay [name=category]').inputValue(),'Дом');
+  assert.equal(await page.locator('#tracker-pay [name=date]').inputValue(),'2026-12-22');
+  await click('#tracker-pay [data-match]');
+  await close();
+  const linked = await state(page);
+  const paid = linked.records.find(r => r.installmentId === 'test');
+  assert.equal(paid.trackerId,linked.settings.tracker.entries[0].id);
+  await click('[data-pay="2026-12-15|r|' + paid.id + '"]');
+  await page.waitForFunction(() => !document.querySelector('[data-pay^="2026-12-15|r|m-"]').checked);
+  await reopen(page);
+  assert.equal(await page.locator('[data-mode=week]').getAttribute('aria-pressed'),'true');
+  assert.equal((await page.locator('#tracker-balance').innerText()).replace(/\s/g,''),'8000₽');
+  const t = (await state(page)).settings.tracker;
+  assert.equal(t.entries.length,1);
+  assert.equal(t.entries[0].date,'2026-12-21');
+  assert.equal(t.styles[0].symbol,'key');
+  await click('[data-step="-1"]');
+  const lastWeek = await page.locator('#tr-range').textContent();
+  await reopen(page);
+  assert.equal(await page.locator('#tr-range').textContent(), lastWeek);
+}
+
 async function testLink(page) {
   await page.locator('#tracker-start [name=opening]').fill('10000');
   await page.locator('#tracker-start [name=opening]').press('Enter');
+  await page.locator('#tracker-add').click();
   const amount = page.locator('#tracker-entry [name=amount]');
   await amount.fill('700');
-  await page.locator('#tracker-entry select[name=category]').selectOption({ label: 'Связь' });
+  await page.locator('#tracker-entry [data-choice="Связь"]').click();
   await amount.press('Enter');
   await page.locator('#tracker-balance').filter({ hasText: /9\s?300\s₽/ }).waitFor();
   const manual = (await state(page)).settings.tracker;
@@ -242,6 +342,7 @@ try {
   await scenario('tracker-import', 320, testImport);
   await scenario('tracker-balance-only', 375, testBalanceOnly);
   await scenario('tracker-link', 1280, testLink);
+  await scenario('tracker-dashboard', 390, testDashboard);
 } finally {
   await browser?.close();
   await new Promise(resolve => server.close(resolve));

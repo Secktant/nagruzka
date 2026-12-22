@@ -82,6 +82,26 @@ export function readDatabase(db) {
     categories.set(id, { title: title.trim(), type });
     data[type === 'Income' ? 'incomes' : 'expenses'].push(title.trim());
   }
+  const columns = rows('PRAGMA table_info(category)').map(r => r[1]);
+  data.styles = [];
+  if (columns.includes('color') && columns.includes('icon')) {
+    for (const [id, color, symbol] of rows('SELECT uid,color,icon FROM category WHERE isRemoved=0')) {
+      const cat = categories.get(id);
+      if (!cat || !Number.isInteger(color)) continue;
+      data.styles.push({ name: cat.title, kind: cat.type === 'Income' ? 'incomes' : 'expenses',
+        color: '#' + (color & 0xffffff).toString(16).padStart(6, '0'),
+        symbol: typeof symbol === 'string' && /^[a-z0-9_]{1,32}$/.test(symbol) ? symbol : 'other' });
+    }
+  }
+  const tags = new Map();
+  if (rows('PRAGMA table_info(tag)').length) {
+    for (const [id, name] of rows(`SELECT l.entityUid,t.name FROM sync_link l JOIN tag t ON t.uid=l.otherUid
+        WHERE l.entityType='Transaction' AND l.otherType='Tag' AND l.isRemoved=0 AND t.isRemoved=0`)) {
+      requireFormat(typeof name === 'string' && name.trim() && name.length <= 20);
+      if (!tags.has(id)) tags.set(id, new Set());
+      tags.get(id).add(name);
+    }
+  }
   const links = new Map();
   for (const [uid, key, value] of rows(`SELECT entityUid,otherType,otherUid FROM sync_link
       WHERE entityType='Transaction' AND isRemoved=0 AND otherType IN ('Account','Category')`)) {
@@ -100,6 +120,7 @@ export function readDatabase(db) {
     if (!cat) data.uncategorized++;
     const entry = { id: 'mm:' + id, date, cents: type === 'Income' ? amount : -amount,
       category: cat?.title || 'Без категории' };
+    if (tags.has(id)) entry.tags = [...tags.get(id)];
     if (comment) entry.note = comment;
     data.entries.push(entry);
   }

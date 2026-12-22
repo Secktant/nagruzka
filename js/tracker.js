@@ -40,12 +40,29 @@ export function validateTracker(state) {
     check(new Set(names).size === names.length);
     return new Set(names);
   });
+  if (t.styles !== undefined) {
+    check(Array.isArray(t.styles) && t.styles.length <= 1000);
+    const seen = new Set();
+    for (const s of t.styles) {
+      // Клиент 1.14 мог переименовать категорию, не зная об оформлении.
+      check(s && ['expenses', 'incomes'].includes(s.kind) &&
+        typeof s.name === 'string' && s.name.trim() && s.name.length <= 100);
+      check(typeof s.color === 'string' && /^#[0-9a-f]{6}$/i.test(s.color));
+      check(typeof s.symbol === 'string' && /^[a-z0-9_]{1,32}$/.test(s.symbol));
+      const key = s.kind + ':' + s.name;
+      check(!seen.has(key));
+      seen.add(key);
+    }
+  }
   const byId = new Map();
   let volume = Math.abs(t.opening);
   for (const e of t.entries) {
     check(e && typeof e.id === 'string' && e.id && !byId.has(e.id) && validDay(e.date));
     check(Number.isSafeInteger(e.cents) && e.cents && categories[Number(e.cents > 0)].has(e.category));
     check(e.note === undefined || (typeof e.note === 'string' && e.note.length <= 4096));
+    if (e.tags !== undefined) check(Array.isArray(e.tags) && e.tags.length <= 100 &&
+      e.tags.every(tag => typeof tag === 'string' && tag.trim() && tag.length <= 20) &&
+      new Set(e.tags).size === e.tags.length);
     volume += Math.abs(e.cents);
     byId.set(e.id, e);
   }
@@ -80,7 +97,7 @@ export function linkExpense(state, record, date, category, existingId) {
   }
   const source = record.regularId ? state.regulars.find(r => r.id === record.regularId)
     : state.installments.find(i => i.id === record.installmentId);
-  if (source) source.trackerCategory = category;
+  if (source && !source.trackerCategory) source.trackerCategory = category;
   record.trackerCategory = category;
 }
 
@@ -104,14 +121,35 @@ export function prepareImport(current, data, today) {
     t.opening = data.balance - added.reduce((n, e) => n + e.cents, 0);
   }
   for (const key of ['expenses', 'incomes']) {
-    t[key] = [...new Set([...data[key], ...t[key]])];
+    const incoming = fresh ? data[key] : added.filter(e => (e.cents > 0) === (key === 'incomes')).map(e => e.category);
+    t[key] = [...new Set(fresh ? [...incoming, ...t[key]] : [...t[key], ...incoming])];
   }
   for (const e of added) {
     const names = e.cents > 0 ? t.incomes : t.expenses;
     if (e.category === 'Без категории' && !names.includes(e.category)) names.push(e.category);
   }
+  // Копия, уже перенесённая в 1.14, может дополнить оформление и теги.
+  // При повторе не восстанавливаем удалённые пользователем теги и не меняем его цвета.
+  let enriched = 0;
+  const byId = new Map(t.entries.map(e => [e.id, e]));
+  for (const e of data.entries) {
+    const row = byId.get(e.id);
+    if (row && row.tags === undefined && e.tags?.length && row.cents === e.cents && row.date === e.date) {
+      row.tags = e.tags;
+      enriched++;
+    }
+  }
+  if (t.styles) t.styles = t.styles.filter(s => t[s.kind].includes(s.name));
+  for (const style of data.styles || []) {
+    if (!t[style.kind]?.includes(style.name)) continue;
+    const styles = t.styles ||= [];
+    if (!styles.some(s => s.kind === style.kind && s.name === style.name)) {
+      styles.push(style);
+      enriched++;
+    }
+  }
   t.entries.push(...added);
   t.imported = true;
   validateTracker({ settings: { tracker: t }, records: [] });
-  return { tracker: t, added: added.length, skipped: data.entries.length - added.length, fresh };
+  return { tracker: t, enriched, added: added.length, skipped: data.entries.length - added.length, fresh };
 }

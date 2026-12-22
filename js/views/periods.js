@@ -13,7 +13,7 @@ import {
 import { todayISO, horizonEnd, fmtPeriodFull, addDays, payKey, payTypeMark, plural } from '../format.js';
 import { icon } from '../icons.js';
 import { paymentHistoryHTML } from './history.js';
-import { trackPayment } from './tracker.js';
+import { trackPayment, categoryFields, expenseCategory } from './tracker.js';
 import { renderRail } from './rail.js';
 
 // Масштаб выбирает единицу обзора: 150% — месяц крупно, 100–140% — лента года.
@@ -654,6 +654,7 @@ export function openPaymentForm(period, key) {
     <p class="hint" id="owe-hint" ${owedDefault ? '' : 'hidden'}>«Мне должны» — деньги, которые <b>вернутся</b>: уменьшат нагрузку периода.</p>` : ''}
     <div class="lbl-like">Банк</div>
     ${bankChipsHTML(p?.bank || null)}
+    ${isOneOff && !p?.trackerId ? expenseCategory(p, owedDefault) : ''}
     ${showDate ? `<label style="margin-top:12px">Дата
       <select name="period">${movePeriods.map(pp => `<option value="${pp}" ${pp === period ? 'selected' : ''}>${fmtPeriodFull(pp)}</option>`).join('')}</select>
     </label>` : ''}
@@ -677,6 +678,7 @@ export function openPaymentForm(period, key) {
   if (signToggle) {
     const setSign = (sign) => {
       signToggle.querySelectorAll('.pick').forEach(b => b.classList.toggle('sel', b.dataset.sign === sign));
+      if ($('#expense-category')) $('#expense-category').hidden = sign === 'owed';
       if (oweHint) oweHint.hidden = sign !== 'owed';
     };
     signToggle.addEventListener('click', (e) => {
@@ -743,7 +745,7 @@ export function openPaymentForm(period, key) {
       return;
     }
     if (isNew) {
-      const rec = { id: uid('p'), period, kind: 'expense', name, amount, bank, paid: false,
+      const rec = { id: uid('p'), period, kind: 'expense', name, amount, bank, paid: false, ...categoryFields(e.target),
         createdMonth: todayISO(new Date()).slice(0, 7) };
       S.state.records.push(rec);
       S.state.records.sort((a, b) => a.period < b.period ? -1 : 1);
@@ -793,7 +795,7 @@ export function openPaymentForm(period, key) {
       const newPeriod = canMove ? f.get('period') : null;
       const d = diffFields(rec, { name, amount, bank, period: newPeriod || rec.period },
         ['name', 'amount', 'bank', 'period']);
-      Object.assign(rec, { name, amount, bank });
+      Object.assign(rec, { name, amount, bank, ...categoryFields(e.target) });
       if (newPeriod && newPeriod !== rec.period) {
         rec.period = newPeriod;                       // перенос на другую дату
         S.state.records.sort((a, b) => a.period < b.period ? -1 : 1);
