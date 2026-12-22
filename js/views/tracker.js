@@ -204,7 +204,7 @@ async function preview(original, input) {
       <p class="hint">Пропущено повторных или пересекающихся записей: ${skipped}. Удалено в источнике: ${data.deleted}.
       С удалённых счетов: ${data.excluded}. Переводов вне ленты: ${data.transfers}.</p>
       <p class="hint">Перед переносом сохраните зашифрованную копию .nz в настройках.</p>
-      <div class="form-actions">${cancel}<button class="btn primary" id="mm-confirm" ${added ? '' : 'disabled'}>Перенести</button></div></div>`);
+      <div class="form-actions">${cancel}<button class="btn primary" id="mm-confirm" ${fresh || added ? '' : 'disabled'}>Перенести</button></div></div>`);
     $('#mm-confirm').onclick = () => commit(original, next => {
       next.settings.tracker = tracker;
     }, () => { filter = ''; month = today().slice(0, 7); });

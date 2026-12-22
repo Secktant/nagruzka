@@ -95,7 +95,28 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
   await page.clock.setFixedTime(new Date('2026-06-10T10:00:00+04:00'));
-  await page.goto(origin); await attach(); await seed(sameDay());
+  await page.goto(origin); await attach();
+  // За время редактирования другой клиент оплатил тот же слот со связью в трекере.
+  for (const action of ['button.primary', '#debt-delete']) {
+    await seed(sameDay());
+    await openDebt();
+    const remote = await page.evaluate(async () => {
+      const { newTracker, linkExpense } = await import('/js/tracker.js');
+      const copy = structuredClone(qa.S.state);
+      copy.settings.tracker = newTracker('2026-06-01', 1000000);
+      const record = copy.records.find(r => r.id === 'unpaid');
+      record.paid = true;
+      linkExpense(copy, record, '2026-06-10', 'Дом');
+      await qa.adoptStateJSON(qa.db.exportState(copy), () => true);
+      qa.render();
+      return qa.S.state;
+    });
+    await page.locator('#debt-form ' + action).click();
+    await page.waitForSelector('#debt-form', { state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => qa.S.state), remote, 'stale debt form must preserve linked payment');
+    assert.deepEqual(await page.evaluate(() => qa.db.loadState(qa.S.db)), remote);
+  }
+  await seed(sameDay());
   const expected = { unpaidJuly: 3000, paidJuly: 2000, remaining: 7000, scheduled: 9000, aheadJuly: 4000, uniqueIds: true };
   assert.deepEqual(await financial(), expected, 'debt-calendar baseline');
   const historyBeforeSave = await page.evaluate(() => qa.S.state.history.length);

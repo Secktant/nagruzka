@@ -11,7 +11,7 @@ import { buildTimeline, installmentSummaries, generatePeriods, fmtMoney, fmtPeri
 import { todayISO, horizonEnd, fmtPeriodFull, plural, payKey } from '../format.js';
 import { icon } from '../icons.js';
 import { autoDistribute, LEVELS } from '../autoplan.js';
-import { openPaymentForm } from './periods.js';
+import { openPaymentForm, stalePaymentDraft } from './periods.js';
 
 // Разовые платежи (п.17): только обзор, без галок — оплата ставится в «Периодах».
 // Уровни раскрываются сами: текущий год и месяц, где есть неоплаченное. То, что
@@ -151,6 +151,7 @@ function loadBadge(load) {
 }
 
 function openDebtForm(instId) {
+  const original = S.state;
   const inst = instId ? S.state.installments.find(i => i.id === instId) : null;
   const sums = inst ? installmentSummaries(S.state, S.timeline).find(s => s.inst.id === instId) : null;
   const isNew = !inst;
@@ -704,6 +705,7 @@ function openDebtForm(instId) {
 
   const delBtn = $('#debt-delete');
   if (delBtn) delBtn.onclick = async () => {
+    if (stalePaymentDraft(original)) return;
     if (!confirm(`Удалить рассрочку «${inst.name}»? История платежей останется обычными записями.`)) return;
     logChange('installment', 'delete', inst);
     S.state.installments = S.state.installments.filter(i => i.id !== inst.id);
@@ -713,6 +715,7 @@ function openDebtForm(instId) {
 
   form.onsubmit = async e => {
     e.preventDefault();
+    if (stalePaymentDraft(original)) return;
     if (locked) return;                 // закрытая рассрочка — не сохраняем
     const name = form.name.value.trim();
     const per = parseMoney(form.perPeriod.value);

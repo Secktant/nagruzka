@@ -597,15 +597,17 @@ async function materialize(period, p, overrides = {}, act = null) {
 
 // ─────────────────── форма платежа (добавить/править) ───────────────────
 
+// Снимок может смениться во время работы с платежом или графиком рассрочки.
+export function stalePaymentDraft(original) {
+  if (original === S.state) return false;
+  closeModal();
+  alert('Платежи обновились на другом устройстве или из копии. Откройте форму заново.');
+  return true;
+}
+
 // Экспорт — для «Долгов»: тап по разовому платежу открывает ту же модалку (п.17).
 export function openPaymentForm(period, key) {
   const original = S.state;
-  function stale() {
-    if (original === S.state) return false;
-    closeModal();
-    alert('Платежи обновились на другом устройстве или из копии. Откройте форму заново.');
-    return true;
-  }
   const p = key ? findPayment(period, key) : null;
   const isNew = !p;
   const isVirtual = p?.virtual;
@@ -692,7 +694,7 @@ export function openPaymentForm(period, key) {
 
   const delBtn = $('#pay-delete');
   if (delBtn) delBtn.onclick = async () => {
-    if (stale()) return;
+    if (stalePaymentDraft(original)) return;
     if (p.trackerId) return alert('Сначала снимите отметку оплаты, чтобы отвязать расход.');
     if (isVirtual) {
       if (p.regularId) { // скрыть регулярный в этом периоде
@@ -719,7 +721,7 @@ export function openPaymentForm(period, key) {
 
   $('#pay-form').onsubmit = async e => {
     e.preventDefault();
-    if (stale()) return;
+    if (stalePaymentDraft(original)) return;
     const f = new FormData(e.target);
     const name = f.get('name').trim();
     // у разового знак берём из тумблера (поле = величина); у остальных — как есть (только плюс)

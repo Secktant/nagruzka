@@ -8,7 +8,7 @@ import { launchOptions, traceStart, traceFinish } from './browser-trace.mjs';
 
 // Копию создаёт независимый от импортёра SQLite. Одинаковые траты с разными UID
 // должны остаться двумя операциями, даже если сумма, категория и дата совпадают.
-const backup = execFileSync('python3', ['-c', `
+const makeBackup = mode => execFileSync('python3', ['-c', `
 import io, json, pathlib, sqlite3, sys, tempfile, zipfile
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -37,13 +37,16 @@ with tempfile.TemporaryDirectory() as tmp:
             ('Transaction','salary','Account','a',0), ('Transaction','ignored','Account','old',0),
             ('Transaction','one','Category','c',0), ('Transaction','two','Category','c',0);
     """)
+    if sys.argv[1] == 'balance-only':
+        db.execute('DELETE FROM "transaction"')
+        db.commit()
     db.close()
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(path, 'test.db')
         z.writestr('meta', json.dumps({'version': 1}))
     sys.stdout.buffer.write(bytes([8])*8 + stream.getvalue())
-`]);
+`, mode]);
 
 const mime = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm',
   '.css': 'text/css', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml' };
@@ -107,7 +110,24 @@ async function reopen(page) {
   await page.locator('.tab[data-tab=tracker]').click();
 }
 
+async function testBalanceOnly(page) {
+  const buffer = makeBackup('balance-only');
+  const upload = () => page.locator('#mm-file').setInputFiles({ name: 'balance.mmbackup',
+    mimeType: 'application/octet-stream', buffer });
+  await upload();
+  await page.locator('#mm-confirm').click();
+  await page.locator('#modal').waitFor({ state: 'hidden' });
+  await reopen(page);
+  const t = (await state(page)).settings.tracker;
+  assert.equal(t.opening, 859950);
+  assert.deepEqual(t.entries, []);
+  await upload();
+  await page.locator('#mm-confirm').waitFor();
+  assert.equal(await page.locator('#mm-confirm').isDisabled(), true);
+}
+
 async function testImport(page) {
+  const backup = makeBackup('history');
   async function upload(buffer) {
     const picker = page.waitForEvent('filechooser');
     await page.locator('#mm-open').click();
@@ -220,6 +240,7 @@ async function testLink(page) {
 try {
   browser = await chromium.launch(launchOptions());
   await scenario('tracker-import', 320, testImport);
+  await scenario('tracker-balance-only', 375, testBalanceOnly);
   await scenario('tracker-link', 1280, testLink);
 } finally {
   await browser?.close();
