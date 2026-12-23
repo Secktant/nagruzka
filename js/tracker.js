@@ -76,6 +76,24 @@ export function validateTracker(state) {
   }
 }
 
+// null означает удаление. Пустой массив сохраняет явное снятие последнего
+// тега при повторном импорте. Записи без тегов оставляем без изменений.
+export function changeTag(tracker, old, name) {
+  if (name !== null) {
+    name = name.trim();
+    if (!name || name.length > 20) throw Error('Укажите название от 1 до 20 символов.');
+    if (tracker.entries.some(e => e.tags?.includes(name))) throw Error('Такой тег уже есть.');
+  }
+  let count = 0;
+  for (const entry of tracker.entries) {
+    if (!entry.tags?.includes(old)) continue;
+    entry.tags = name === null ? entry.tags.filter(tag => tag !== old)
+      : entry.tags.map(tag => tag === old ? name : tag);
+    count++;
+  }
+  return count;
+}
+
 export function matches(state, cents, category, date) {
   const used = new Set(state.records.map(r => r.trackerId));
   return state.settings.tracker.entries.filter(e => !used.has(e.id) &&

@@ -1503,3 +1503,11 @@ dialog::backdrop { background: rgba(5, 8, 12, .6); backdrop-filter: blur(3px); }
   #tracker-entry > * { flex-shrink:0; }
   .op-footer { margin-top:auto; }
 }
+
+.op-tag-heading { display:flex; align-items:center; justify-content:space-between; }
+#tag-manage { font:inherit; color:#70debe; cursor:pointer; padding:9px 0 9px 8px; background:none; border:none; }
+#tag-manager .form { padding:20px; overflow-y:auto; }
+#tag-manager .icon-btn { position:absolute; right:12px; top:12px; }
+#tag-manager .form-actions { flex-wrap:wrap; justify-content:space-between; }
+#tag-manager .btn { flex:auto; min-height:44px; }
+#tag-manager select, #tag-manager input { font-size:16px; }

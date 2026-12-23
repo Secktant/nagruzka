@@ -189,6 +189,55 @@ async function testImport(page) {
   assert.deepEqual(await state(page), saved, 'трекер пережил восстановление .nz и перезапуск');
 }
 
+async function testTagManager(page) {
+  const click = sel => page.locator(sel).click();
+  const closed = () => page.locator('#tag-manager').waitFor({ state:'detached' });
+  const upload = async () => {
+    await page.locator('#mm-file').setInputFiles({name:'test.mmbackup', mimeType:'application/octet-stream',
+      buffer:makeBackup('history')});
+    await page.locator('#mm-confirm').waitFor();
+  };
+  await upload();
+  await click('#mm-confirm');
+  await page.locator('#modal').waitFor({state:'hidden'});
+  const before = await state(page);
+  await click('#tracker-add');
+  await page.locator('#tracker-entry [name=amount]').fill('50,25');
+  await page.locator('#tracker-entry [name=note]').fill('Мой черновик');
+  await click('[data-choice="Связь"]');
+  await click('[data-tag="Тест"]');
+  await click('#tag-manage');
+  const name = page.locator('#tag-manager [name=tagName]');
+  await name.fill('<b>Новый</b>');
+  await click('#tag-manager .primary');
+  await closed();
+  assert.equal(await page.locator('#tracker-entry [name=amount]').inputValue(),'50,25');
+  assert.equal(await page.locator('#tracker-entry [name=note]').inputValue(),'Мой черновик');
+  assert.equal(await page.locator('[data-tag="<b>Новый</b>"]').getAttribute('aria-pressed'),'true');
+  assert.equal(await page.locator('.op-tags b').count(),0);
+  await click('#tracker-entry .primary');
+  await page.locator('#modal').waitFor({state:'hidden'});
+  await reopen(page);
+  const saved = await state(page);
+  const tagged = saved.settings.tracker.entries.filter(e => e.tags?.includes('<b>Новый</b>'));
+  assert.equal(tagged.length,2);
+  assert.deepEqual(saved.records,before.records);
+  await click('#tr-tags');
+  assert.match(await page.locator('#tag-scope').innerText(),/2/);
+  page.once('dialog',d => d.dismiss());
+  await click('[data-delete-tag]');
+  assert.deepEqual(await state(page),saved);
+  page.once('dialog',d => d.accept());
+  await click('[data-delete-tag]');
+  await closed();
+  await reopen(page);
+  for (const e of tagged) e.tags = [];
+  assert.deepEqual(await state(page),saved);
+  assert.equal((await page.locator('#tracker-balance').innerText()).replace(/\s/g,''),'8549,25₽');
+  await upload();
+  assert.equal(await page.locator('#mm-confirm').isDisabled(),true,'повтор не возвращает удалённый тег');
+}
+
 async function testDashboard(page) {
   await page.clock.setFixedTime(new Date('2026-12-22T12:00:00+04:00'));
   await page.locator('#tracker-start [name=date]').fill('2026-12-01');
@@ -342,6 +391,7 @@ try {
   await scenario('tracker-import', 320, testImport);
   await scenario('tracker-balance-only', 375, testBalanceOnly);
   await scenario('tracker-link', 1280, testLink);
+  await scenario('tracker-tags', 320, testTagManager);
   await scenario('tracker-dashboard', 390, testDashboard);
 } finally {
   await browser?.close();

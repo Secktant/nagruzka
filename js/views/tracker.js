@@ -7,7 +7,7 @@ import { $, esc, uid, openModal, closeModal } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtMonth } from '../engine.js';
 import { todayISO, fmtPeriodFull } from '../format.js';
-import { balance, linkExpense, matches, newTracker, parseCents, prepareImport, unlinkExpense } from '../tracker.js';
+import { balance, changeTag, linkExpense, matches, newTracker, parseCents, prepareImport, unlinkExpense } from '../tracker.js';
 
 const today = () => todayISO(new Date());
 const money = cents => (cents / 100).toLocaleString('ru-RU', { minimumFractionDigits: cents % 100 ? 2 : 0, maximumFractionDigits: 2 }) + ' ₽';
@@ -41,10 +41,10 @@ function modal(html) {
 }
 
 // Черновик не подменяет рабочие данные до завершения транзакции IndexedDB.
-async function commit(original, change, done = () => {}) {
+async function commit(original, change, done = () => {}, dialog = $('#modal')) {
   if (busy) return;
   if (S.state !== original) {
-    closeModal();
+    dialog.close();
     render();
     alert('Данные изменились. Повторите действие.');
     return;
@@ -58,7 +58,7 @@ async function commit(original, change, done = () => {}) {
     if (4 * Math.ceil((new TextEncoder().encode(json).length + 28) / 3) > 2000000)
       throw Error('Снимок превышает лимит синхронизации. Изменения отменены.');
     await adoptStateJSON(json);
-    closeModal();
+    dialog.close();
     done();
     render();
   } catch (err) {
@@ -86,6 +86,77 @@ export function expenseCategory(item, hidden = false) {
 export function categoryFields(form) {
   const select = form.elements.trackerCategory;
   return select ? { trackerCategory: select.closest('label').hidden ? '' : select.value } : {};
+}
+
+// Отдельный диалог сохраняет поля ещё не записанной операции под ним.
+function manageTags(original, drafts = [], updateDraft = () => {}) {
+  const counts = new Map();
+  for (const row of original.settings.tracker.entries) {
+    for (const tag of row.tags || []) counts.set(tag, (counts.get(tag) || 0) + 1);
+  }
+  const names = [...new Set([...counts.keys(), ...drafts])].sort((a,b) => a.localeCompare(b, 'ru'));
+  const dialog = document.createElement('dialog');
+  dialog.id = 'tag-manager';
+  dialog.setAttribute('aria-labelledby', 'tag-heading');
+  dialog.innerHTML = `<form class="form">
+    <h3 id="tag-heading">Теги</h3>
+    ${names.length ? `<label>Тег<select name="current">${names.map((name,i) =>
+      `<option value="${i}">${esc(name)} (${counts.get(name) || 0})</option>`).join('')}</select></label>
+      <label>Название<input name="tagName" maxlength="20" required autocomplete="off"></label>
+      <p class="hint" id="tag-scope"></p>
+      <div class="form-actions"><button type="button" class="btn danger" data-delete-tag>Удалить тег</button>
+        <button type="submit" class="btn primary">Переименовать</button></div>` :
+      '<p class="hint">Тегов пока нет. Создайте первый тег при добавлении операции.</p>'}
+    <button type="button" class="icon-btn" data-close aria-label="Закрыть">${icon('x')}</button>
+  </form>`;
+  document.body.append(dialog);
+  dialog.onclose = () => dialog.remove();
+  dialog.querySelector('[data-close]').onclick = () => dialog.close();
+  dialog.showModal();
+  if (!names.length) return;
+  const form = dialog.querySelector('form');
+  const { current, tagName } = form.elements;
+  const selected = () => names[current.selectedIndex];
+  const submit = form.querySelector('[type=submit]');
+  function validate() {
+    const name = tagName.value.trim();
+    submit.disabled = !name || name === selected();
+    tagName.setCustomValidity(name !== selected() && names.includes(name) ? 'Такой тег уже есть.' : '');
+  }
+  current.onchange = () => {
+    tagName.value = selected();
+    const n = counts.get(selected());
+    dialog.querySelector('#tag-scope').textContent = n
+      ? 'Изменение затронет все периоды. Операций с этим тегом — ' + n + '. Суммы и даты сохранятся.'
+      : 'Этот тег есть только в текущем черновике.';
+    validate();
+  };
+  tagName.oninput = validate;
+  current.onchange();
+  async function apply(name) {
+    const old = selected();
+    const count = counts.get(old) || 0;
+    if (name === null && !confirm(`Удалить тег «${old}»? Операций с этим тегом — ${count}. Все операции сохранятся.`)) return;
+    if (!count) {
+      updateDraft(old, name, original);
+      dialog.close();
+      return;
+    }
+    dialog.oncancel = event => event.preventDefault();
+    form.inert = true;
+    try {
+      await commit(original, next => changeTag(next.settings.tracker, old, name),
+        () => updateDraft(old, name, S.state), dialog);
+    } finally {
+      form.inert = false;
+      dialog.oncancel = null;
+    }
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (!submit.disabled) apply(tagName.value.trim());
+  };
+  form.querySelector('[data-delete-tag]').onclick = () => apply(null);
 }
 
 function manageCategories(original) {
@@ -307,6 +378,7 @@ function wireDashboard(root, original, data) {
     if (Math.abs(dx) > 55 && Math.abs(dx) > 2 * Math.abs(e.changedTouches[0].clientY - start.clientY))
       step(dx < 0 ? 1 : -1);
   };
+  $('#tr-tags').onclick = () => manageTags(original);
   $('#tr-categories').onclick = () => manageCategories(original);
   for (const b of root.querySelectorAll('[data-feed-tab]')) b.onclick = () => {
     showFeed = b.dataset.feedTab === 'feed';
@@ -322,8 +394,9 @@ function wireDashboard(root, original, data) {
   function edit(entry) {
     if (entry && original.records.some(r => r.trackerId === entry.id))
       return alert('Операция связана с платежом. Сначала снимите отметку оплаты в «Периодах».');
+    let current = original;
     openOperation(t, entry, today(), income, row => {
-      commit(original, next => {
+      commit(current, next => {
         const entries = next.settings.tracker.entries;
         if (entry && entry.date < t.start && row.date >= t.start)
           throw Error('Историю до начала учёта нельзя перенести через границу начального остатка.');
@@ -342,11 +415,14 @@ function wireDashboard(root, original, data) {
       });
     }, () => {
       if (!confirm('Удалить операцию на ' + money(Math.abs(entry.cents)) + '?')) return;
-      commit(original, next => {
+      commit(current, next => {
         const tracker = next.settings.tracker;
         tracker.entries = tracker.entries.filter(e => e.id !== entry.id);
       }, () => { filter = ''; });
-    });
+    }, (names, refresh) => manageTags(current, names, (old, name, state) => {
+      current = state;
+      refresh(old, name);
+    }));
   }
   $('#tracker-add').onclick = () => edit(null);
   const byId = new Map(data.rows.map(e => [e.id,e]));
@@ -394,7 +470,7 @@ export function renderTracker() {
       <p class="hint">Уже ведёте учёт в «Финансах»? Выберите копию ниже, чтобы перенести остаток и историю.</p></form>` :
       dashboard(t, data, range, linked)}
     <div class="tracker-tools">
-      ${t ? '<button class="btn small" id="tr-categories">Категории</button>' : ''}
+      ${t ? '<button class="btn small" id="tr-categories">Категории</button><button class="btn small" id="tr-tags">Теги</button>' : ''}
       <button class="btn small" id="mm-open">Импорт .mmbackup</button>
       <input hidden type="file" id="mm-file">
     </div>`;

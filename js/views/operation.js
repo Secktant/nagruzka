@@ -87,7 +87,7 @@ export function kindTabs(income) {
   </div>`;
 }
 
-function tagsEditor(form, t, entry) {
+function tagsEditor(form, t, entry, manage) {
   const selected = new Set(entry?.tags);
   const names = [...new Set([...selected, ...t.entries.flatMap(e => e.tags || [])])];
   const list = form.querySelector('.op-tags');
@@ -116,11 +116,19 @@ function tagsEditor(form, t, entry) {
   input.oninput = draw;
   input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); add(); } };
   form.querySelector('#tag-add').onclick = add;
+  form.querySelector('#tag-manage').onclick = () => manage(names, (old, name) => {
+    const i = names.indexOf(old);
+    if (name === null) names.splice(i, 1);
+    else names[i] = name;
+    if (selected.delete(old) && name !== null) selected.add(name);
+    input.value = '';
+    draw();
+  });
   draw();
   return () => [...selected];
 }
 
-export function openOperation(t, entry, today, income, save, remove) {
+export function openOperation(t, entry, today, income, save, remove, manage) {
   const min = entry && entry.date < t.start ? entry.date : t.start;
   const amountText = n => String(n / 100).replace('.', ',');
   const day = entry?.date || today;
@@ -144,7 +152,7 @@ export function openOperation(t, entry, today, income, save, remove) {
     }).join('')}
     <label aria-label="Выбрать дату">${icon('calendar')}<input required type="date" name="date" min="${min}" max="${today}" value="${day}"></label></div>
     <div class="op-date"></div>
-    <div class="op-label">Теги</div><div class="op-tags"></div>
+    <div class="op-label op-tag-heading">Теги<button type="button" id="tag-manage">${icon('pencil')} Изменить теги</button></div><div class="op-tags"></div>
     <div class="op-tag-input"><input name="tag" maxlength="20" placeholder="Найти или создать тег" aria-label="Тег">
     <button class="btn" type="button" id="tag-add">+ Тег</button></div>
     <label>Комментарий<input name="note" maxlength="4096" placeholder="Необязательно" value="${esc(entry?.note || '')}"></label>
@@ -154,7 +162,7 @@ export function openOperation(t, entry, today, income, save, remove) {
   const form = $('#tracker-entry'), f = form.elements;
   form.querySelector('[data-back]').onclick = closeModal;
   if (entry) form.querySelector('[data-delete]').onclick = remove;
-  const tags = tagsEditor(form, t, entry);
+  const tags = tagsEditor(form, t, entry, manage);
   let category = entry?.category || '';
   let expanded = false;
   const grid = form.querySelector('.op-grid');

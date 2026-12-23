@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculate, report, reportRange, shiftDay } from '../js/tracker-report.js';
-import { balance, linkExpense, newTracker, prepareImport, validateTracker } from '../js/tracker.js';
+import { balance, changeTag, linkExpense, newTracker, prepareImport, validateTracker } from '../js/tracker.js';
 
 test('Перелистывание без сдвига локальной даты, понедельник, високосный год и граница года', () => {
   assert.equal(shiftDay('2026-12-22', -1), '2026-12-21');
@@ -70,4 +70,26 @@ test('Переопределение при оплате не меняет ка�
     assert.equal(source.trackerCategory,'Дом');
     assert.equal(state.settings.tracker.entries[0].category,'Связь');
   }
+});
+
+test('Переименование и удаление тега во всей истории сохраняют оплаты и не отменяются повторным импортом', () => {
+  const tracker = newTracker('2026-01-01', 1000000);
+  const row = { id:'mm:test', date:'2026-01-03', category:'Связь', cents:-70000, tags:['Проект','Дом'] };
+  tracker.entries = [structuredClone(row),
+    { id:'manual', date:'2026-02-01', category:'Зарплата', cents:150000, tags:['Проект'] },
+    { id:'untouched', date:'2026-01-01', category:'Дом', cents:-1 }];
+  const state = {settings:{tracker}, records:[{kind:'expense',paid:true,amount:700,trackerId:row.id}]};
+  assert.throws(() => changeTag(tracker, 'Проект', '   '));
+  assert.throws(() => changeTag(tracker, 'Проект', 'Дом'));
+  assert.throws(() => changeTag(tracker, 'Проект', 'я'.repeat(21)));
+  assert.equal(changeTag(tracker, 'Проект', 'Поездка'), 2);
+  assert.deepEqual(tracker.entries.map(e => e.tags), [['Поездка','Дом'], ['Поездка'], undefined]);
+  assert.equal(changeTag(tracker, 'Поездка', null), 2);
+  assert.deepEqual(tracker.entries.map(e => e.tags), [['Дом'], [], undefined]);
+  assert.equal(changeTag(tracker, 'Дом', null), 1);
+  assert.equal(balance(tracker),1079999);
+  validateTracker(state);
+  const again = prepareImport(tracker,{entries:[row],expenses:['Дом','Связь'],incomes:[]},'2026-02-01');
+  assert.equal(again.enriched,0);
+  assert.deepEqual(again.tracker.entries,tracker.entries);
 });
